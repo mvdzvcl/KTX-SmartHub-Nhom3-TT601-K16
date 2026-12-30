@@ -1,0 +1,72 @@
+# KTX SmartHub — Hệ thống Quản lý Ký túc xá CTECH
+
+**Đề tài số 3: Quản lý ký túc xá – Lớp TT601-K16 (Nhóm 3)**  
+Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
+
+[![Android Release v2.3](https://img.shields.io/badge/Android_APK-v2.3-059669?logo=android&logoColor=white)](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)
+[![React 18](https://img.shields.io/badge/React-18-2563eb?logo=react&logoColor=white)](https://react.dev)
+[![Three.js](https://img.shields.io/badge/Three.js-Blender_5.3_3D-111827?logo=three.js&logoColor=white)](https://threejs.org)
+[![Capacitor](https://img.shields.io/badge/Capacitor-Android_Dual_App-1e1b4b?logo=capacitor&logoColor=white)](https://capacitorjs.com)
+
+## Nhóm thực hiện
+- **Trưởng nhóm:** **Đinh Minh Vũ** — Kiến trúc hệ thống, Thiết kế UI/UX, Phân quyền RBAC, Tích hợp CSDL & Mô hình 3D Blender
+- **Thành viên:**
+  - **Đỗ Quyết Trọng** — Thống kê KPI & Biểu đồ Dashboard
+  - **Nguyễn Văn Triển** — Quản lý Tòa nhà, Sơ đồ phòng & Xếp/Chuyển phòng
+  - **Lê Huy Đạo** — Quản lý Sinh viên, Duyệt đơn nội trú & Hợp đồng
+  - **Nguyễn Hoàng Giang** — Điện nước, Hóa đơn tự động, VietQR & In hóa đơn
+  - **Nguyễn Văn Hậu** — Sự cố cơ sở vật chất, Vi phạm nội quy & Thông báo chung
+
+## Tính năng nổi bật
+
+### 1. Cổng Sinh viên (Web + App Android riêng `KTX SmartHub`)
+- **Giao diện di động tách biệt hoàn toàn bản máy tính**: Ví **Thẻ sinh viên CTECH** trên nền `Tia Sáng`, hiển thị **Lần quét gần nhất**, lưới 2×4 biểu tượng SuperApp, 4 ô trạng thái gọn, bảng trạng thái phòng & ghi chú nhanh.
+- **Sa bàn Blender 3D Tòa N02 & Phòng ở cắt lớp 8 giường (`public/models/*.glb`)**:
+  - Xây dựng trực tiếp trên **Blender 5.3.1** với bộ vật liệu PBR (Albedo + Normal Map) và nướng bóng hốc **Raytraced 3D Ambient Occlusion (`COLOR_0`)**.
+  - **Quảng trường Biểu tượng Logo CTECH 3D** đúc nổi trên đá cẩm thạch satin, viền đồng vàng 24K & vòng LED xanh ngọc 360°.
+  - 3 chế độ ánh sáng (**Ban ngày · Hoàng hôn · Đêm Neon HDR Bloom**), chọn tầng `T1–T4`, xem chi tiết từng phòng & bước vào **Phòng 3D** (2 quạt trần quay 60fps, chọn giường `G1–G8`).
+- **Tiện ích & thanh toán**: Quét cổng NFC/QR, hóa đơn & mã **VietQR**, báo hỏng, xin phép về muộn/khách thăm, tiện ích & trợ lý KTX 24/7.
+
+### 2. Cổng Ban Quản lý (Web + App Android riêng `KTX Admin`)
+- **Dashboard & Báo cáo 5 nhóm (11 biểu mẫu)**: Tài chính & công nợ, khai báo tạm trú/tạm vắng, biến động nội trú, kiểm kê tài sản & chi phí bảo trì, vi phạm an ninh trật tự, công suất & phân bổ sinh viên.
+- **Quản lý toàn diện**: Tòa nhà & sơ đồ phòng, sinh viên & hợp đồng, ghi điện nước & hóa đơn tự động, sự cố & thông báo chung.
+- **Admin Mobile Cockpit**: Giao diện điều hành di động riêng biệt với vòng tròn lấp đầy, 4 nút lệnh nhanh, thẻ chỉ số vuốt ngang & danh sách duyệt đơn/sự cố theo tab.
+
+## Tải ứng dụng Android (`v2.3`)
+Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)** để tải trực tiếp 2 file APK đã ký:
+- **`KTX-SmartHub-Student.apk`** — Ứng dụng Cổng Sinh viên (icon Logo CTECH viền xanh ngọc)
+- **`KTX-SmartHub-Admin.apk`** — Ứng dụng Cổng Quản trị (icon Logo CTECH viền xanh chàm + nhãn `ADMIN`)
+
+## Công nghệ sử dụng
+- **Frontend:** React 18, TypeScript, Vite 5, Tailwind CSS, Framer Motion, Anime.js v5
+- **3D & Đồ họa:** Three.js (`EffectComposer` + `UnrealBloomPass` + `GLTFLoader`), Blender 5.3.1 (`.blend` lưu trong `blender/`)
+- **Biểu đồ & QR:** Recharts, Lucide React, `qrcode.react`
+- **Mobile:** Capacitor (Android 2 flavors: `student` / `admin`, hỗ trợ `EdgeToEdge` WindowInsets & icon adaptive Logo CTECH)
+- **CSDL:** Lưu trữ lai `localStorage` + **Supabase (PostgreSQL Cloud)** (`supabase/schema.sql`)
+
+## Hướng dẫn chạy cục bộ
+```bash
+npm install
+npm run dev          # Cổng đầy đủ (Landing + Student + Admin)
+npm run dev:student  # Chỉ Cổng Sinh viên (port 5174)
+npm run dev:admin    # Chỉ Cổng Admin (port 5175)
+```
+
+### Build 3 bản production
+```bash
+npm run build
+npm run build:student
+npm run build:admin
+```
+
+### Build 2 file APK Android
+```powershell
+npm run android:apk      # Xuất KTX-SmartHub-Student.apk & KTX-SmartHub-Admin.apk
+npm run android:student  # Chỉ build bản Sinh viên
+npm run android:admin    # Chỉ build bản Admin
+```
+
+## Kết nối Cơ sở dữ liệu Supabase
+1. Tạo dự án trên [supabase.com](https://supabase.com) và chạy `supabase/schema.sql` trong **SQL Editor**.
+2. Sao chép `.env.example` thành `.env.local`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, sau đó chạy lại `npm run dev`.
+*(Lưu ý: Khi không có biến môi trường Supabase, ứng dụng tự động chạy bằng dữ liệu mẫu tiếng Việt đầy đủ trên `localStorage`.)*

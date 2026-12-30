@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner glowing frame -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M24,24 L84,24 C86.2,24 88,25.8 88,28 L88,80 C88,82.2 86.2,84 84,84 L24,84 C21.8,84 20,82.2 20,80 L20,28 C20,25.8 21.8,24 24,24 Z" />
+    <!-- Crisp white Dormitory roof + K monogram -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,34 L43,34 L43,51 L60,34 L72,34 L54,52 L73,74 L61,74 L48,58 L43,63 L43,74 L34,74 Z" />
+    <!-- Cyan smart hub accent dot -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M71,39 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+</vector>

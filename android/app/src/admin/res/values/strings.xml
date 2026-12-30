@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KTX Admin</string>
+    <string name="title_activity_main">KTX Admin</string>
+    <string name="package_name">vn.tt601k16.ktxadmin</string>
+    <string name="custom_url_scheme">vn.tt601k16.ktxadmin</string>
+</resources>

@@ -1,0 +1,49 @@
+{
+  "name": "ktx-smarthub-nhom3-tt601-k16",
+  "private": true,
+  "version": "1.0.0",
+  "description": "KTX SmartHub — Hệ thống Quản lý Ký túc xá | Đề tài số 3 - Lớp TT601-K16 - Nhóm 3",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:student": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='student'; npx vite --port 5174\"",
+    "dev:admin": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='admin'; npx vite --port 5175\"",
+    "build": "tsc -b && vite build",
+    "build:student": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='student'; npx tsc -b; if ($LASTEXITCODE -eq 0) { npx vite build }\"",
+    "build:admin": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='admin'; npx tsc -b; if ($LASTEXITCODE -eq 0) { npx vite build }\"",
+    "preview": "vite preview",
+    "android:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal both",
+    "android:student": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal student",
+    "android:admin": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal admin",
+    "android:install": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal both -InstallOnly",
+    "android:deploy": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal both -Deploy"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/status-bar": "^9.0.3",
+    "@designcodeio/threeui": "^1.2.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "animejs": "^5.1.0",
+    "framer-motion": "^15.0.3",
+    "lucide-react": "0.460.0",
+    "qrcode.react": "4.1.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "recharts": "2.13.3",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "4.3.3",
+    "autoprefixer": "10.4.20",
+    "postcss": "8.4.49",
+    "tailwindcss": "3.4.15",
+    "typescript": "5.6.3",
+    "vite": "5.4.11"
+  }
+}

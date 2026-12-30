@@ -1,0 +1,751 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  Moon,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Users,
+} from 'lucide-react';
+import {
+  SlidingTabs,
+  TRANSITION_ENTER,
+} from '../components/motion/MotionPrimitives';
+import { Button } from '../components/ui';
+import { CtechLogo } from '../components/ui/CtechLogo';
+import { DormKeycard } from '../components/ui/DormKeycard';
+import { RoomKeyTag, type RoomKeyTone } from '../components/ui/RoomKeyTag';
+import {
+  ACTIVE_PORTAL_MODE,
+  ALLOW_ADMIN_PORTAL,
+  ALLOW_STUDENT_PORTAL,
+  DEFAULT_PORTAL_ROLE,
+  IS_PORTAL_BUILD_LOCKED,
+  PORTAL_BRAND,
+} from '../config/portalConfig';
+import { useDorm } from '../context/DormContext';
+import { DEMO_ADMIN_USER } from '../data/mockData';
+import { PROJECT_INFO, TEAM_MEMBERS } from '../data/teamInfo';
+import type { RoomStatus, UserRole } from '../types';
+import { cn, formatCurrency } from '../utils/format';
+
+const PREFERRED_DEMO_STUDENT_IDS = ['st-01', 'st-08', 'st-14'];
+
+function roomStatusToTone(status: RoomStatus): RoomKeyTone {
+  switch (status) {
+    case 'available':
+      return 'available';
+    case 'almost_full':
+      return 'warning';
+    case 'full':
+    case 'maintenance':
+      return 'danger';
+  }
+}
+
+function roomStatusLabel(status: RoomStatus): string {
+  switch (status) {
+    case 'available':
+      return 'Còn chỗ';
+    case 'almost_full':
+      return 'Sắp đầy';
+    case 'full':
+      return 'Đã đầy';
+    case 'maintenance':
+      return 'Bảo trì';
+  }
+}
+
+export interface LoginPageProps {
+  initialRole?: UserRole;
+  onBackToLanding?: () => void;
+}
+
+export const LoginPage: React.FC<LoginPageProps> = ({
+  initialRole,
+  onBackToLanding,
+}) => {
+  const {
+    theme,
+    toggleTheme,
+    loginAsAdmin,
+    loginAsStudent,
+    buildings,
+    rooms,
+    students,
+    getRoomById,
+    getBuildingById,
+    getRoomOccupants,
+    getRoomEffectiveStatus,
+  } = useDorm();
+
+  const demoStudents = useMemo(() => {
+    const preferred = PREFERRED_DEMO_STUDENT_IDS.map((id) =>
+      students.find((s) => s.id === id)
+    ).filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+    if (preferred.length >= 3) return preferred.slice(0, 3);
+
+    const activeWithRoom = students.filter(
+      (s) => s.status === 'active' && s.roomId && !preferred.some((p) => p.id === s.id)
+    );
+    return [...preferred, ...activeWithRoom].slice(0, 3);
+  }, [students]);
+
+  const resolvedInitialRole: UserRole =
+    initialRole &&
+    ((initialRole === 'admin' && ALLOW_ADMIN_PORTAL) ||
+      (initialRole === 'student' && ALLOW_STUDENT_PORTAL))
+      ? initialRole
+      : DEFAULT_PORTAL_ROLE;
+
+  const [selectedRole, setSelectedRole] = useState<UserRole>(resolvedInitialRole);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(
+    demoStudents[0]?.id ?? 'st-01'
+  );
+  const [identifier, setIdentifier] = useState<string>(
+    resolvedInitialRole === 'admin'
+      ? DEMO_ADMIN_USER.email
+      : demoStudents[0]?.email ?? 'khang.tm.tt601@st.edu.vn'
+  );
+  const [password, setPassword] = useState<string>(
+    resolvedInitialRole === 'admin' ? 'ktx2026@admin' : 'sv2026@demo'
+  );
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+
+  const showRoleTabs = ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL;
+  const isStudentMode = selectedRole === 'student';
+
+  const leader = useMemo(
+    () => TEAM_MEMBERS.find((member) => member.isLeader) ?? TEAM_MEMBERS[0],
+    []
+  );
+  const otherMembers = useMemo(
+    () => TEAM_MEMBERS.filter((member) => member.id !== leader.id),
+    [leader]
+  );
+
+  const activeDemoStudent = useMemo(
+    () =>
+      demoStudents.find((s) => s.id === selectedStudentId) ??
+      demoStudents[0] ??
+      students[0],
+    [demoStudents, selectedStudentId, students]
+  );
+
+  const previewStudent = activeDemoStudent ?? students[0];
+  const previewRoom = previewStudent?.roomId ? getRoomById(previewStudent.roomId) : rooms[0];
+  const previewBuilding = previewRoom ? getBuildingById(previewRoom.buildingId) : undefined;
+  const sampleRooms = useMemo(() => rooms.slice(0, 4), [rooms]);
+  const activeStudentsCount = useMemo(
+    () => students.filter((s) => s.status === 'active').length,
+    [students]
+  );
+
+  useEffect(() => {
+    setError('');
+    if (selectedRole === 'admin') {
+      setIdentifier(DEMO_ADMIN_USER.email);
+      setPassword('ktx2026@admin');
+    } else {
+      setIdentifier(activeDemoStudent?.email ?? 'khang.tm.tt601@st.edu.vn');
+      setPassword('sv2026@demo');
+    }
+  }, [selectedRole, activeDemoStudent]);
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmedId = identifier.trim();
+    const trimmedPass = password.trim();
+
+    if (!trimmedId) {
+      setError(
+        selectedRole === 'admin'
+          ? 'Nhập email Ban quản lý KTX'
+          : 'Nhập mã sinh viên hoặc email sinh viên'
+      );
+      return;
+    }
+    if (trimmedPass.length < 4) {
+      setError('Mật khẩu cần tối thiểu 4 ký tự');
+      return;
+    }
+
+    setError('');
+    if (selectedRole === 'admin' && ALLOW_ADMIN_PORTAL) {
+      loginAsAdmin(trimmedId);
+      return;
+    }
+
+    if (ALLOW_STUDENT_PORTAL) {
+      const matchedStudent = students.find(
+        (s) =>
+          s.email.toLowerCase() === trimmedId.toLowerCase() ||
+          s.studentCode.toLowerCase() === trimmedId.toLowerCase()
+      );
+      loginAsStudent(matchedStudent?.id ?? activeDemoStudent?.id ?? 'st-01');
+    }
+  };
+
+  const handleInstantStudentDemo = (studentId: string) => {
+    if (!ALLOW_STUDENT_PORTAL) return;
+    setSelectedRole('student');
+    setSelectedStudentId(studentId);
+    setError('');
+    loginAsStudent(studentId);
+  };
+
+  return (
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#f3f6fc] text-[#111827] dark:bg-[#080c17] dark:text-[#eef0f5]">
+      {/* ================= MOBILE APP-NATIVE HERO HEADER (< lg) ================= */}
+      <div
+        className={cn(
+          'relative overflow-hidden px-5 pb-12 pt-5 text-white lg:hidden',
+          isStudentMode
+            ? 'bg-gradient-to-br from-[#071538] via-[#133380] to-[#0284c7]'
+            : 'bg-gradient-to-br from-[#0f102b] via-[#1e1b4b] to-[#1d4ed8]'
+        )}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage: isStudentMode
+              ? 'radial-gradient(280px circle at 92% 14%, rgba(56,189,248,0.42), transparent 62%), radial-gradient(220px circle at 10% 90%, rgba(16,185,129,0.24), transparent 60%)'
+              : 'radial-gradient(280px circle at 90% 15%, rgba(99,102,241,0.42), transparent 62%), radial-gradient(220px circle at 12% 88%, rgba(16,185,129,0.22), transparent 60%)',
+          }}
+        />
+
+        {/* Mobile top utility bar */}
+        <div className="relative flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <CtechLogo size="sm" className="h-9 w-9 rounded-xl shadow-lg" />
+            <div>
+              <p className="text-sm font-semibold leading-tight text-white">
+                {PORTAL_BRAND.name}
+              </p>
+              <p className="text-[11px] text-sky-200/90">
+                {PROJECT_INFO.schoolShortName} · {isStudentMode ? 'Sinh viên Nội trú' : 'Điều hành BQL'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {!IS_PORTAL_BUILD_LOCKED &&
+              (onBackToLanding ? (
+                <button
+                  type="button"
+                  onClick={onBackToLanding}
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 text-[11px] font-medium text-white backdrop-blur-md active:scale-95"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Trang chủ</span>
+                </button>
+              ) : (
+                <a
+                  href="/"
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 text-[11px] font-medium text-white backdrop-blur-md active:scale-95"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Trang chủ</span>
+                </a>
+              ))}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Chuyển chế độ sáng tối"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-md active:scale-95"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4" strokeWidth={1.7} />
+              ) : (
+                <Moon className="h-4 w-4" strokeWidth={1.7} />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Hero Title + Live Stats Chips */}
+        <div className="relative mt-5 space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-100 backdrop-blur-md">
+            <Sparkles className="h-3 w-3 text-sky-300" />
+            <span>
+              {ACTIVE_PORTAL_MODE === 'admin'
+                ? 'Cổng Quản trị Độc lập · TT601-K16'
+                : ACTIVE_PORTAL_MODE === 'student'
+                  ? 'Cổng Sinh viên Độc lập · TT601-K16'
+                  : `Đề tài số ${PROJECT_INFO.topicNumber} · ${PROJECT_INFO.groupName}`}
+            </span>
+          </div>
+
+          <h1 className="text-2xl font-semibold leading-snug tracking-[-0.02em] text-white">
+            {isStudentMode
+              ? 'Không gian nội trú thông minh ngay trên điện thoại'
+              : 'Trung tâm điều hành KTX thời gian thực'}
+          </h1>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-sky-100/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.12] px-2.5 py-1 font-mono">
+              <Building2 className="h-3 w-3 text-sky-300" />
+              {buildings.length} tòa · {rooms.length} phòng
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.12] px-2.5 py-1 font-mono">
+              <Users className="h-3 w-3 text-emerald-300" />
+              {activeStudentsCount} sinh viên
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ================= DESKTOP LEFT EDITORIAL COLUMN (lg+) ================= */}
+      <section className="hidden lg:col-span-7 lg:flex flex-col justify-between border-r border-[#111827]/[0.08] bg-[#eef1f5] p-12 dark:border-[#eef0f5]/[0.08] dark:bg-[#07080d]">
+        {/* Top brand bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <CtechLogo size="md" />
+            <div>
+              <span className="block text-base font-semibold leading-none text-[#111827] dark:text-[#eef0f5]">
+                {PORTAL_BRAND.name}
+              </span>
+              <span className="mt-1 block text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {PROJECT_INFO.schoolShortName} · {PROJECT_INFO.schoolName}
+              </span>
+            </div>
+          </div>
+          <span className="font-mono text-xs text-[#6b7487] dark:text-[#7a8296]">
+            Đề tài số {PROJECT_INFO.topicNumber} · Lớp {PROJECT_INFO.className} ·{' '}
+            {PROJECT_INFO.academicYear}
+          </span>
+        </div>
+
+        {/* Center Headline + Real Product Moment */}
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={TRANSITION_ENTER}
+          className="my-10 space-y-8"
+        >
+          <div className="max-w-xl space-y-3">
+            <h1 className="text-4xl font-medium tracking-[-0.02em] leading-[1.12] text-[#111827] dark:text-[#eef0f5]">
+              {ACTIVE_PORTAL_MODE === 'admin'
+                ? 'Cổng Quản trị tập trung cho Ban Quản lý KTX'
+                : ACTIVE_PORTAL_MODE === 'student'
+                  ? 'Cổng Sinh viên nội trú KTX SmartHub'
+                  : 'Quản lý ký túc xá tách cổng cho Ban quản lý và sinh viên'}
+            </h1>
+            <p className="text-sm leading-relaxed text-[#4b5565] dark:text-[#a3a9b8]">
+              {ACTIVE_PORTAL_MODE === 'admin'
+                ? 'Điều phối sơ đồ phòng, duyệt hồ sơ nội trú, ghi điện nước, thu công nợ và xuất đủ 5 nhóm báo cáo quản trị trên hệ thống tập trung.'
+                : ACTIVE_PORTAL_MODE === 'student'
+                  ? 'Quét cổng điểm danh NFC/QR, thanh toán VietQR, theo dõi công nợ chia phòng, đặt máy giặt và khám phá mô hình KTX 3D trực tiếp.'
+                  : 'Hệ thống tách riêng Cổng Ban quản lý (/admin) và Cổng Sinh viên (/student), đồng bộ dữ liệu thời gian thực trên cả máy tính và điện thoại.'}
+            </p>
+          </div>
+
+          {/* Product Moment: Crafted Resident Keycard + Live Room Ledger */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-6">
+              <DormKeycard
+                studentName={previewStudent?.fullName ?? 'Trần Minh Khang'}
+                studentCode={previewStudent?.studentCode ?? 'TT601001'}
+                classNameLabel={previewStudent?.className ?? 'TT601-K16'}
+                dateOfBirth={previewStudent?.dateOfBirth}
+                faculty={previewStudent?.faculty}
+                roomCode={previewRoom?.code ?? 'A1-101'}
+                buildingName={previewBuilding?.name ?? 'Tòa A1 - Khu Nam'}
+                statusTone="available"
+                statusLabel="Đang lưu trú"
+                className="h-full"
+              />
+            </div>
+
+            <div className="xl:col-span-6 flex flex-col justify-between rounded-2xl border border-[#111827]/[0.08] bg-white p-5 shadow-card dark:border-[#eef0f5]/[0.08] dark:bg-[#11141c] dark:shadow-none">
+              <div className="flex items-center justify-between border-b border-[#111827]/[0.08] pb-3 dark:border-[#eef0f5]/[0.08]">
+                <span className="text-sm font-medium text-[#111827] dark:text-[#eef0f5]">
+                  Sơ đồ phòng trực tiếp
+                </span>
+                <span className="font-mono text-xs tabular-nums text-[#6b7487] dark:text-[#7a8296]">
+                  {rooms.length} phòng
+                </span>
+              </div>
+
+              <div className="mt-2 divide-y divide-[#111827]/[0.06] dark:divide-[#eef0f5]/[0.06]">
+                {sampleRooms.map((r) => {
+                  const occ = getRoomOccupants(r.id).length;
+                  const st = getRoomEffectiveStatus(r);
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex h-10 items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <RoomKeyTag code={r.code} tone={roomStatusToTone(st)} />
+                        <span className="truncate text-[#4b5565] dark:text-[#a3a9b8]">
+                          {roomStatusLabel(st)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0 font-mono tabular-nums">
+                        <span className="text-[#4b5565] dark:text-[#a3a9b8]">
+                          {occ}/{r.capacity}
+                        </span>
+                        <span className="w-24 text-right text-[#111827] dark:text-[#eef0f5]">
+                          {formatCurrency(r.pricePerMonth)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Bottom Quiet Academic Roster (Nhóm 3 – Lớp TT601-K16) */}
+        <div className="border-t border-[#111827]/[0.08] pt-6 dark:border-[#eef0f5]/[0.08]">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3">
+            <p className="text-sm font-medium text-[#111827] dark:text-[#eef0f5]">
+              {PROJECT_INFO.groupName} · Lớp {PROJECT_INFO.className}
+            </p>
+            <p className="text-xs text-[#6b7487] dark:text-[#7a8296]">
+              Trưởng nhóm:{' '}
+              <span className="font-medium text-[#111827] dark:text-[#eef0f5]">
+                {leader.name}
+              </span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
+            {[leader, ...otherMembers].map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between gap-2 text-xs py-1"
+              >
+                <span className="truncate font-medium text-[#111827] dark:text-[#eef0f5]">
+                  {member.name}
+                </span>
+                <span className="shrink-0 text-[#6b7487] dark:text-[#7a8296]">
+                  {member.isLeader
+                    ? 'Trưởng nhóm'
+                    : member.role.replace('Thành viên · ', '')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ================= RIGHT / MOBILE AUTHENTICATION COLUMN ================= */}
+      <section className="lg:col-span-5 flex flex-col justify-between px-4 pb-8 -mt-7 lg:mt-0 sm:px-8 lg:p-12">
+        {/* Desktop top utility row */}
+        <div className="hidden lg:flex items-center justify-between gap-3">
+          {!IS_PORTAL_BUILD_LOCKED ? (
+            onBackToLanding ? (
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#111827]/[0.10] bg-white px-3 text-xs font-medium text-[#4b5565] transition-colors duration-150 hover:bg-[#eceff4] hover:text-[#111827] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836] dark:hover:text-[#eef0f5]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.7} />
+                <span>Về Trang chủ</span>
+              </button>
+            ) : (
+              <a
+                href="/"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#111827]/[0.10] bg-white px-3 text-xs font-medium text-[#4b5565] transition-colors duration-150 hover:bg-[#eceff4] hover:text-[#111827] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836] dark:hover:text-[#eef0f5]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.7} />
+                <span>Về Trang chủ</span>
+              </a>
+            )
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Chuyển chế độ sáng tối"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#111827]/[0.10] bg-white text-[#4b5565] transition-colors duration-150 hover:bg-[#eceff4] hover:text-[#111827] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836] dark:hover:text-[#eef0f5]"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" strokeWidth={1.5} />
+            ) : (
+              <Moon className="h-4 w-4" strokeWidth={1.5} />
+            )}
+          </button>
+        </div>
+
+        {/* Center Floating Sign-In Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 mx-auto w-full max-w-md lg:my-8"
+        >
+          <div className="rounded-3xl lg:rounded-2xl border border-[#111827]/[0.08] bg-white p-5 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.22)] sm:p-7 dark:border-[#eef0f5]/[0.10] dark:bg-[#111625] dark:shadow-[0_24px_56px_-20px_rgba(0,0,0,0.65)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#eef0f5]">
+                  {ACTIVE_PORTAL_MODE === 'admin'
+                    ? 'Đăng nhập Ban Quản lý'
+                    : ACTIVE_PORTAL_MODE === 'student'
+                      ? 'Đăng nhập Sinh viên'
+                      : 'Đăng nhập hệ thống'}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4b5565] dark:text-[#a3a9b8]">
+                  {ACTIVE_PORTAL_MODE === 'admin'
+                    ? 'Tài khoản quản trị vận hành & báo cáo KTX'
+                    : ACTIVE_PORTAL_MODE === 'student'
+                      ? 'Chọn nhanh tài khoản mẫu hoặc nhập MSSV'
+                      : 'Chọn vai trò kiểm thử hoặc mở từng cổng riêng'}
+                </p>
+              </div>
+              {!showRoleTabs && (
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold',
+                    ACTIVE_PORTAL_MODE === 'admin'
+                      ? 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
+                      : 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
+                  )}
+                >
+                  {PORTAL_BRAND.shortBadge}
+                </span>
+              )}
+            </div>
+
+            {/* Segmented Role Control (ONLY when running dual web mode) */}
+            {showRoleTabs && (
+              <div className="mt-5">
+                <SlidingTabs
+                  layoutId="login-role-tab"
+                  activeTab={selectedRole}
+                  onChange={(role) => {
+                    setSelectedRole(role);
+                    setError('');
+                  }}
+                  className="grid w-full grid-cols-2"
+                  tabs={[
+                    {
+                      id: 'admin',
+                      label: 'Ban quản lý',
+                      icon: <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />,
+                    },
+                    {
+                      id: 'student',
+                      label: 'Sinh viên',
+                      icon: <GraduationCap className="h-4 w-4" strokeWidth={1.5} />,
+                    },
+                  ]}
+                />
+              </div>
+            )}
+
+            {/* Demo Student Picker */}
+            {selectedRole === 'student' && ALLOW_STUDENT_PORTAL && demoStudents.length > 0 && (
+              <div className="mt-4 space-y-1.5 rounded-2xl border border-[#111827]/[0.08] bg-[#f4f7fd] p-2.5 dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020]">
+                <p className="px-1.5 text-[11px] font-medium text-[#64748b] dark:text-[#8fa0bd]">
+                  Chạm để vào nhanh tài khoản sinh viên mẫu
+                </p>
+                {demoStudents.map((student) => {
+                  const room = student.roomId ? getRoomById(student.roomId) : undefined;
+                  const isSelected = student.id === activeDemoStudent?.id;
+
+                  return (
+                    <div
+                      key={student.id}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-all duration-150',
+                        isSelected
+                          ? 'border-[#2563eb]/45 bg-white shadow-sm dark:border-[#38bdf8]/45 dark:bg-[#15203b]'
+                          : 'border-transparent hover:bg-white/80 dark:hover:bg-[#15203b]/60'
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentId(student.id)}
+                        className="flex-1 text-left min-w-0"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-xs font-semibold text-[#111827] dark:text-[#eef0f5]">
+                            {student.fullName}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#6b7487] dark:text-[#7a8296]">
+                            {student.studentCode}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 text-[11px] text-[#6b7487] dark:text-[#7a8296]">
+                          <span>{student.className}</span>
+                          {room && <RoomKeyTag code={room.code} tone="available" />}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleInstantStudentDemo(student.id)}
+                        className="shrink-0 rounded-lg bg-[#1d4ed8]/10 px-2.5 py-1.5 text-xs font-semibold text-[#1d4ed8] transition-transform active:scale-95 hover:bg-[#1d4ed8]/15 dark:bg-[#38bdf8]/15 dark:text-[#7dd3fc]"
+                      >
+                        Vào ngay
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Login Form */}
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="login-identifier"
+                  className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                >
+                  {selectedRole === 'admin' ? 'Email Ban quản lý' : 'Email hoặc mã sinh viên'}
+                </label>
+                <input
+                  id="login-identifier"
+                  type="text"
+                  value={identifier}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (error) setError('');
+                  }}
+                  placeholder={
+                    selectedRole === 'admin' ? 'bql.ktx@tt601-k16.edu.vn' : 'TT601001'
+                  }
+                  className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                  >
+                    Mật khẩu
+                  </label>
+                  <span className="text-[11px] text-[#6b7487] dark:text-[#7a8296]">
+                    Điền sẵn để demo
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="Mật khẩu"
+                    className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] pl-3.5 pr-10 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6b7487] hover:text-[#111827] dark:text-[#7a8296] dark:hover:text-[#eef0f5]"
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" strokeWidth={1.5} />
+                    ) : (
+                      <Eye className="h-4 w-4" strokeWidth={1.5} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#dc2626]/20 bg-[#dc2626]/[0.06] px-3 py-2 text-xs text-[#b91c1c] dark:border-[#e5484d]/30 dark:bg-[#e5484d]/10 dark:text-[#e5484d]"
+                >
+                  {error}
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                className={cn(
+                  'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98]',
+                  isStudentMode
+                    ? 'bg-gradient-to-r from-[#2563eb] via-[#1d4ed8] to-[#0284c7] hover:opacity-95'
+                    : 'bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1d4ed8] hover:opacity-95'
+                )}
+                icon={<ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
+              >
+                {selectedRole === 'admin'
+                  ? 'Vào Cổng Ban Quản lý KTX'
+                  : `Vào Cổng Sinh viên (${activeDemoStudent?.studentCode ?? 'TT601001'})`}
+              </Button>
+            </form>
+
+            {/* Web Dedicated Portal URL Links (hidden in locked standalone builds/APKs) */}
+            {!IS_PORTAL_BUILD_LOCKED && (
+              <div className="mt-5 border-t border-[#111827]/[0.07] pt-4 dark:border-[#eef0f5]/[0.08]">
+                <p className="mb-2 text-[11px] font-medium text-[#6b7487] dark:text-[#7a8296]">
+                  Mở đường dẫn tách cổng độc lập (Web):
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href="/admin"
+                    className={cn(
+                      'inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors',
+                      ACTIVE_PORTAL_MODE === 'admin'
+                        ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                        : 'border-[#111827]/[0.08] bg-[#f8fafc] text-[#334155] hover:bg-[#eef2ff] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020] dark:text-[#cbd5e1]'
+                    )}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>/admin</span>
+                    <ExternalLink className="h-3 w-3 opacity-60" />
+                  </a>
+                  <a
+                    href="/student"
+                    className={cn(
+                      'inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors',
+                      ACTIVE_PORTAL_MODE === 'student'
+                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                        : 'border-[#111827]/[0.08] bg-[#f8fafc] text-[#334155] hover:bg-[#f0f9ff] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020] dark:text-[#cbd5e1]'
+                    )}
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    <span>/student</span>
+                    <ExternalLink className="h-3 w-3 opacity-60" />
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Compact Mobile Academic Credit Card (< lg) */}
+          <div className="mt-4 rounded-2xl border border-[#111827]/[0.07] bg-white/85 px-4 py-3 text-center backdrop-blur-sm lg:hidden dark:border-[#eef0f5]/[0.08] dark:bg-[#111625]/85">
+            <p className="text-xs font-semibold text-[#111827] dark:text-[#eef0f5]">
+              {PROJECT_INFO.groupName} · Lớp {PROJECT_INFO.className} · Trưởng nhóm: {leader.name}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#6b7487] dark:text-[#7a8296]">
+              {otherMembers.map((m) => m.name).join(' · ')}
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Bottom Copyright */}
+        <footer className="mt-5 text-center text-xs text-[#6b7487] lg:mt-0 dark:text-[#7a8296]">
+          {PROJECT_INFO.fullTitle} · {PROJECT_INFO.groupName}
+        </footer>
+      </section>
+    </div>
+  );
+};
+
+export default LoginPage;

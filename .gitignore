@@ -1,0 +1,34 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-student/
+dist-admin/
+*.tsbuildinfo
+
+# Environment & secrets (keep .env.example)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Android generated / build / binary artifacts (APKs published via GitHub Releases)
+*.apk
+*.aab
+*.jks
+*.keystore
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# OS & editor files
+.DS_Store
+Thumbs.db

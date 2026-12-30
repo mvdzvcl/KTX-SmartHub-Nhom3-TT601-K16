@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep Executive Indigo inner badge -->
+    <path
+        android:fillColor="#312E81"
+        android:pathData="M24,24 L84,24 C86.2,24 88,25.8 88,28 L88,80 C88,82.2 86.2,84 84,84 L24,84 C21.8,84 20,82.2 20,80 L20,28 C20,25.8 21.8,24 24,24 Z" />
+    <!-- Crisp white Executive Shield outline filled -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L75,36 L75,54 C75,67 66,76.5 54,81 C42,76.5 33,67 33,54 L33,36 Z" />
+    <!-- Inner Indigo Shield Core -->
+    <path
+        android:fillColor="#1E1B4B"
+        android:pathData="M54,34 L69,40 L69,53.5 C69,63.2 62.5,70.5 54,74.2 C45.5,70.5 39,63.2 39,53.5 L39,40 Z" />
+    <!-- Emerald live verification checkmark -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M48.5,61.5 L42.5,55.5 L45.8,52.2 L48.5,54.9 L61.8,41.6 L65.1,44.9 Z" />
+</vector>

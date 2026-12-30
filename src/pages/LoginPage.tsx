@@ -181,6 +181,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
     setSuccessMessage('');
 
@@ -617,8 +618,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 className={cn(
                   'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold',
                   ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
-                    ? 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
-                    : 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
+                    ? 'bg-indigo-500/[0.12] text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
+                    : 'bg-sky-500/[0.12] text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
                 )}
               >
                 {PORTAL_BRAND.shortBadge}
@@ -753,7 +754,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           ? 'email@example.com hoặc TT601001'
                           : 'email@example.com'
                       }
-                      autoComplete="username"
+                      autoComplete={authMode === 'login' ? 'username' : 'email'}
                       className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
                     />
                   </div>

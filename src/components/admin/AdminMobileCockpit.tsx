@@ -239,7 +239,7 @@ export const AdminMobileCockpit: React.FC<AdminMobileCockpitProps> = ({
             <p className="font-mono text-base font-bold leading-none text-amber-300">
               {pendingRegistrations.length}
             </p>
-            <p className="mt-1 truncate text-[10px] font-medium text-indigo-100/85">
+            <p className="mt-1 text-[10px] font-medium leading-tight text-indigo-100/85">
               Đơn chờ duyệt
             </p>
           </button>
@@ -252,7 +252,7 @@ export const AdminMobileCockpit: React.FC<AdminMobileCockpitProps> = ({
             <p className="font-mono text-base font-bold leading-none text-rose-300">
               {overdueCount}
             </p>
-            <p className="mt-1 truncate text-[10px] font-medium text-indigo-100/85">
+            <p className="mt-1 text-[10px] font-medium leading-tight text-indigo-100/85">
               Hóa đơn quá hạn
             </p>
           </button>
@@ -265,7 +265,7 @@ export const AdminMobileCockpit: React.FC<AdminMobileCockpitProps> = ({
             <p className="font-mono text-base font-bold leading-none text-sky-300">
               {openMaintenanceCount}
             </p>
-            <p className="mt-1 truncate text-[10px] font-medium text-indigo-100/85">
+            <p className="mt-1 text-[10px] font-medium leading-tight text-indigo-100/85">
               Sự cố đang mở
             </p>
           </button>
@@ -397,17 +397,19 @@ export const AdminMobileCockpit: React.FC<AdminMobileCockpitProps> = ({
                 const hPct = Math.max(18, Math.round((pt.revenue / maxRev) * 100));
                 const isLast = idx === liveRevenueData.length - 1;
                 return (
-                  <div key={pt.month} className="flex flex-1 flex-col items-center gap-1">
-                    <div
-                      className={cn(
-                        'w-full rounded-t-md',
-                        isLast
-                          ? 'bg-gradient-to-t from-sky-500 to-cyan-300'
-                          : 'bg-white/20'
-                      )}
-                      style={{ height: `${hPct}%` }}
-                    />
-                    <span className="font-mono text-[9px] text-indigo-200/80">
+                  <div key={pt.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                    <div className="flex w-full flex-1 items-end">
+                      <div
+                        className={cn(
+                          'w-full rounded-t-md transition-[height] duration-300',
+                          isLast
+                            ? 'bg-gradient-to-t from-sky-500 to-cyan-300'
+                            : 'bg-white/20'
+                        )}
+                        style={{ height: `${hPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[9px] leading-none text-indigo-200/80">
                       {pt.month.slice(0, 2)}
                     </span>
                   </div>

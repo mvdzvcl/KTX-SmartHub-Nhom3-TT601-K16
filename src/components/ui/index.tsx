@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -202,6 +202,7 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
 }) => {
+  const titleId = useId();
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -223,6 +224,7 @@ export const Modal: React.FC<ModalProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
+          aria-labelledby={titleId}
         >
           {/* Backdrop */}
           <motion.div
@@ -248,7 +250,10 @@ export const Modal: React.FC<ModalProps> = ({
             {/* Header */}
             <div className="no-print flex items-start justify-between gap-4 border-b border-[#111827]/[0.08] px-6 py-4 dark:border-[#eef0f5]/[0.08]">
               <div className="min-w-0">
-                <h3 className="text-base font-medium text-[#111827] dark:text-[#eef0f5]">
+                <h3
+                  id={titleId}
+                  className="text-base font-medium text-[#111827] dark:text-[#eef0f5]"
+                >
                   {title}
                 </h3>
                 {subtitle && (
@@ -303,21 +308,22 @@ export const Pagination: React.FC<PaginationProps> = ({
   if (totalItems === 0) return null;
 
   const safeTotalPages = Math.max(1, totalPages);
-  const startItem = (currentPage - 1) * pageSize + 1;
-  const endItem = Math.min(currentPage * pageSize, totalItems);
+  const safePage = Math.min(Math.max(1, currentPage), safeTotalPages);
+  const startItem = (safePage - 1) * pageSize + 1;
+  const endItem = Math.min(safePage * pageSize, totalItems);
 
   const getPageNumbers = (): Array<number | 'ellipsis'> => {
     if (safeTotalPages <= 5) {
       return Array.from({ length: safeTotalPages }, (_, i) => i + 1);
     }
     const pages: Array<number | 'ellipsis'> = [1];
-    if (currentPage > 3) pages.push('ellipsis');
-    const start = Math.max(2, currentPage - 1);
-    const end = Math.min(safeTotalPages - 1, currentPage + 1);
+    if (safePage > 3) pages.push('ellipsis');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(safeTotalPages - 1, safePage + 1);
     for (let i = start; i <= end; i += 1) {
       pages.push(i);
     }
-    if (currentPage < safeTotalPages - 2) pages.push('ellipsis');
+    if (safePage < safeTotalPages - 2) pages.push('ellipsis');
     pages.push(safeTotalPages);
     return pages;
   };
@@ -336,8 +342,8 @@ export const Pagination: React.FC<PaginationProps> = ({
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-          disabled={currentPage <= 1}
+          onClick={() => onPageChange(Math.max(1, safePage - 1))}
+          disabled={safePage <= 1}
           aria-label="Trang trước"
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#111827]/[0.10] bg-white text-[#4b5565] transition-colors duration-150 hover:bg-[#f5f7fa] disabled:pointer-events-none disabled:opacity-40 dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836]"
         >
@@ -359,7 +365,7 @@ export const Pagination: React.FC<PaginationProps> = ({
               onClick={() => onPageChange(item)}
               className={cn(
                 'inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 font-mono text-xs font-medium tabular-nums transition-colors duration-150',
-                item === currentPage
+                item === safePage
                   ? 'bg-[#1d4ed8] text-white dark:bg-[#eef0f5] dark:text-[#0b0d14]'
                   : 'border border-[#111827]/[0.10] bg-white text-[#4b5565] hover:bg-[#f5f7fa] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836]'
               )}
@@ -371,8 +377,8 @@ export const Pagination: React.FC<PaginationProps> = ({
 
         <button
           type="button"
-          onClick={() => onPageChange(Math.min(safeTotalPages, currentPage + 1))}
-          disabled={currentPage >= safeTotalPages}
+          onClick={() => onPageChange(Math.min(safeTotalPages, safePage + 1))}
+          disabled={safePage >= safeTotalPages}
           aria-label="Trang sau"
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#111827]/[0.10] bg-white text-[#4b5565] transition-colors duration-150 hover:bg-[#f5f7fa] disabled:pointer-events-none disabled:opacity-40 dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836]"
         >
@@ -491,7 +497,7 @@ export const ToastContainer: React.FC = () => {
 
   return (
     <div
-      className="no-print pointer-events-none fixed bottom-6 right-6 z-[70] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
+      className="no-print pointer-events-none fixed bottom-24 right-4 z-[70] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0 md:bottom-6 md:right-6"
       aria-live="polite"
     >
       <AnimatePresence mode="popLayout">

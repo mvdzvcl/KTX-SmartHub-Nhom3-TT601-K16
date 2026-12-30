@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
@@ -53,7 +53,7 @@ const CAMPUS_CONTACTS = [
     value: '024 3868 6016',
     desc: 'Hỗ trợ mở cổng khẩn cấp, nhận bưu phẩm và đảm bảo an ninh khu nội trú',
     icon: ShieldAlert,
-    tone: 'text-rose-600 bg-rose-500/12 dark:text-rose-400',
+    tone: 'text-rose-600 bg-rose-500/[0.12] dark:text-rose-400',
   },
   {
     id: 'c-med',
@@ -61,7 +61,7 @@ const CAMPUS_CONTACTS = [
     value: '024 3868 1155',
     desc: 'Sơ cứu, cấp thuốc cơ bản miễn phí · Tầng 1 Tòa A2 (07:00 – 22:00)',
     icon: Stethoscope,
-    tone: 'text-emerald-600 bg-emerald-500/12 dark:text-emerald-400',
+    tone: 'text-emerald-600 bg-emerald-500/[0.12] dark:text-emerald-400',
   },
   {
     id: 'c-wifi',
@@ -69,7 +69,7 @@ const CAMPUS_CONTACTS = [
     value: 'KTX_TT601_K16_2026',
     desc: 'Băng thông 500 Mbps · Tên mạng: KTX-SmartHub-A1-5G',
     icon: Wifi,
-    tone: 'text-blue-600 bg-blue-500/12 dark:text-blue-400',
+    tone: 'text-blue-600 bg-blue-500/[0.12] dark:text-blue-400',
   },
   {
     id: 'c-canteen',
@@ -77,7 +77,7 @@ const CAMPUS_CONTACTS = [
     value: '06:30 – 21:30',
     desc: 'Suất cơm sinh viên 25.000đ – 35.000đ · Hỗ trợ đặt trước qua thẻ KTX',
     icon: Utensils,
-    tone: 'text-amber-600 bg-amber-500/12 dark:text-amber-400',
+    tone: 'text-amber-600 bg-amber-500/[0.12] dark:text-amber-400',
   },
 ];
 
@@ -100,9 +100,17 @@ export const StudentCampusPage: React.FC = () => {
   const [confettiKey, setConfettiKey] = useState(0);
   const [confettiLabel, setConfettiLabel] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const [marketCategory, setMarketCategory] = useState<string>('all');
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
+  const [postError, setPostError] = useState<string>('');
   const [postForm, setPostForm] = useState({
     title: '',
     price: 50000,
@@ -164,16 +172,27 @@ export const StudentCampusPage: React.FC = () => {
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!postForm.title.trim()) return;
+    if (!postForm.title.trim()) {
+      setPostError('Vui lòng nhập tên món đồ hoặc giáo trình.');
+      return;
+    }
+    const rawPrice = Number(postForm.price);
+    const safePrice =
+      postForm.category === 'Tặng miễn phí'
+        ? 0
+        : Number.isFinite(rawPrice)
+          ? Math.max(0, Math.round(rawPrice))
+          : 0;
     const newPost = createMarketPost({
       title: postForm.title.trim(),
-      price: postForm.category === 'Tặng miễn phí' ? 0 : Math.max(0, Number(postForm.price) || 0),
+      price: safePrice,
       category: postForm.category,
       roomCode: myRoom?.code ?? 'A1-101',
       sellerName: currentStudent?.fullName ?? 'Trần Minh Khang',
       phone: currentStudent?.phone ?? '0912345601',
       condition: postForm.condition.trim() || 'Còn mới',
     });
+    setPostError('');
     setIsPostModalOpen(false);
     setPostForm({ title: '', price: 50000, category: 'Học tập', condition: 'Còn mới 95%' });
     setConfettiLabel('Đã đăng tin lên Chợ chia sẻ nội trú KTX!');
@@ -195,7 +214,8 @@ export const StudentCampusPage: React.FC = () => {
       title: `Đã sao chép ${label}`,
       message: value,
     });
-    window.setTimeout(() => setCopiedId(null), 1800);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
   };
 
   return (
@@ -464,8 +484,8 @@ export const StudentCampusPage: React.FC = () => {
                           className={cn(
                             'flex h-11 w-11 items-center justify-center rounded-xl',
                             slot.category === 'Tự học'
-                              ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400'
-                              : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                              ? 'bg-indigo-500/[0.12] text-indigo-600 dark:text-indigo-400'
+                              : 'bg-emerald-500/[0.12] text-emerald-600 dark:text-emerald-400'
                           )}
                         >
                           {slot.category === 'Tự học' ? (
@@ -633,7 +653,7 @@ export const StudentCampusPage: React.FC = () => {
                         className={cn(
                           'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors',
                           post.liked
-                            ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                            ? 'bg-rose-500/[0.12] text-rose-600 dark:text-rose-400'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                         )}
                       >
@@ -762,22 +782,31 @@ export const StudentCampusPage: React.FC = () => {
       {/* Modal: Create Student Exchange Post */}
       <Modal
         isOpen={isPostModalOpen}
-        onClose={() => setIsPostModalOpen(false)}
+        onClose={() => {
+          setIsPostModalOpen(false);
+          setPostError('');
+        }}
         title="Đăng tin chia sẻ / thanh lý đồ nội trú"
         subtitle="Hiển thị ngay cho toàn bộ sinh viên trong Khu Ký túc xá"
         size="md"
         footer={
           <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" onClick={() => setIsPostModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsPostModalOpen(false);
+                setPostError('');
+              }}
+            >
               Hủy
             </Button>
-            <Button variant="primary" onClick={handleCreatePost}>
+            <Button type="submit" form="campus-post-form" variant="primary">
               Đăng tin ngay
             </Button>
           </div>
         }
       >
-        <form onSubmit={handleCreatePost} className="space-y-4">
+        <form id="campus-post-form" onSubmit={handleCreatePost} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Tên món đồ / giáo trình *
@@ -786,10 +815,18 @@ export const StudentCampusPage: React.FC = () => {
               type="text"
               required
               value={postForm.title}
-              onChange={(e) => setPostForm((p) => ({ ...p, title: e.target.value }))}
+              onChange={(e) => {
+                setPostForm((p) => ({ ...p, title: e.target.value }));
+                if (postError) setPostError('');
+              }}
               placeholder="VD: Quạt mini tích điện, Giáo trình Java nâng cao..."
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
+            {postError && (
+              <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {postError}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

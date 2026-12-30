@@ -46,6 +46,13 @@ export const StudentAssistantWidget: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
+  const replyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) window.clearTimeout(replyTimerRef.current);
+    };
+  }, []);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -184,7 +191,8 @@ export const StudentAssistantWidget: React.FC = () => {
     setInput('');
     setTyping(true);
 
-    window.setTimeout(() => {
+    if (replyTimerRef.current !== null) window.clearTimeout(replyTimerRef.current);
+    replyTimerRef.current = window.setTimeout(() => {
       const reply = buildSmartReply(trimmed);
       setMessages((prev) => [
         ...prev,

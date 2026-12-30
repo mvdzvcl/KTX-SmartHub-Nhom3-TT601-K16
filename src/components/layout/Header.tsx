@@ -106,9 +106,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
   const studentRoom = currentStudent?.roomId ? getRoomById(currentStudent.roomId) : undefined;
 
   useEffect(() => {
-    if (mobileSearchOpen) {
-      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
-    }
+    if (!mobileSearchOpen) return;
+    const id = window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+    return () => window.clearTimeout(id);
   }, [mobileSearchOpen]);
 
   useEffect(() => {
@@ -256,8 +256,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
         className={cn(
           'no-print sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b px-3.5 md:backdrop-blur-xl sm:px-6 lg:px-8',
           isAdmin
-            ? 'border-[#111827]/[0.08] bg-[#f5f7fa] md:bg-[#f5f7fa]/92 dark:border-[#eef0f5]/[0.08] dark:bg-[#0b0d14] md:dark:bg-[#0b0d14]/92'
-            : 'border-[#1d4ed8]/[0.10] bg-[#eef4ff] md:bg-[#eef4ff]/88 dark:border-[#38bdf8]/[0.12] dark:bg-[#080c17] md:dark:bg-[#080c17]/90'
+            ? 'border-[#111827]/[0.08] bg-[#f5f7fa] md:bg-[#f5f7fa]/[0.92] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b0d14] md:dark:bg-[#0b0d14]/[0.92]'
+            : 'border-[#1d4ed8]/[0.10] bg-[#eef4ff] md:bg-[#eef4ff]/[0.88] dark:border-[#38bdf8]/[0.12] dark:bg-[#080c17] md:dark:bg-[#080c17]/90'
         )}
       >
         {/* Left: Mobile App-Native Brand Pill + Menu / Desktop Page Title */}
@@ -285,12 +285,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                   {activePage === 'dashboard' ? 'Trang chủ' : currentLabel}
                 </span>
                 {!isAdmin && studentRoom && (
-                  <span className="shrink-0 rounded-md bg-[#1d4ed8]/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1d4ed8] dark:bg-[#38bdf8]/20 dark:text-[#7dd3fc]">
+                  <span className="shrink-0 rounded-md bg-[#1d4ed8]/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1d4ed8] dark:bg-[#38bdf8]/20 dark:text-[#7dd3fc]">
                     {studentRoom.code}
                   </span>
                 )}
                 {isAdmin && (
-                  <span className="shrink-0 rounded-md bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200">
+                  <span className="shrink-0 rounded-md bg-indigo-500/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200">
                     ADMIN
                   </span>
                 )}
@@ -591,8 +591,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                         className={cn(
                           'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
                           isAdmin
-                            ? 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
-                            : 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
+                            ? 'bg-indigo-500/[0.12] text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
+                            : 'bg-sky-500/[0.12] text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
                         )}
                       >
                         {isAdmin ? 'BQL KTX' : 'Sinh viên'}

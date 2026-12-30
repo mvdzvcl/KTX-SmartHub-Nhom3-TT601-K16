@@ -2751,7 +2751,7 @@ export const ReportsPage: React.FC = () => {
         }
       >
         {printPreview && (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-inner">
+          <div className="print-invoice-area rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-inner print:border-0 print:p-0 print:shadow-none">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 text-center sm:text-left">
               <div className="flex items-center gap-3 text-left">
                 <CtechLogo size="lg" />

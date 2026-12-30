@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -18,7 +18,11 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useDorm } from "../../context/DormContext";
-import { getSupabaseConfig } from "../../lib/supabaseClient";
+import {
+  getSupabaseConfig,
+  isLikelyServiceRoleKey,
+  isValidSupabaseUrl,
+} from "../../lib/supabaseClient";
 import {
   SUPABASE_SCHEMA_SQL,
   SUPABASE_TABLES,
@@ -31,6 +35,7 @@ type ModalTab = "connect" | "schema" | "compare";
 
 export const DatabaseModal: React.FC = () => {
   const {
+    user,
     isDatabaseModalOpen,
     closeDatabaseModal,
     dbStatus,
@@ -45,6 +50,9 @@ export const DatabaseModal: React.FC = () => {
     seedToSupabase,
     addToast,
   } = useDorm();
+
+  const isAdmin = user?.role === "admin";
+  const copyTimerRef = useRef<number | null>(null);
 
   const [activeTab, setActiveTab] = useState<ModalTab>("connect");
   const [urlInput, setUrlInput] = useState("");
@@ -62,22 +70,60 @@ export const DatabaseModal: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    if (!isDatabaseModalOpen) return;
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isDatabaseModalOpen || !isAdmin) {
+      setKeyInput("");
+      setShowKey(false);
+      return;
+    }
     const cfg = getSupabaseConfig();
     setUrlInput(cfg.url);
     setKeyInput(cfg.anonKey);
     setFeedback(null);
-  }, [isDatabaseModalOpen]);
+  }, [isDatabaseModalOpen, isAdmin]);
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+
+    if (!isAdmin) {
+      setFeedback({
+        type: "error",
+        message: "Chỉ Ban Quản lý KTX mới có quyền cấu hình Cơ sở dữ liệu.",
+      });
+      return;
+    }
 
     if (!urlInput.trim() || !keyInput.trim()) {
       setFeedback({
         type: "error",
         message:
           "Vui lòng nhập đầy đủ Project URL và Anon Key từ Supabase Dashboard.",
+      });
+      return;
+    }
+
+    if (!isValidSupabaseUrl(urlInput)) {
+      setFeedback({
+        type: "error",
+        message:
+          "Project URL không hợp lệ. Chỉ chấp nhận https://... (hoặc http://localhost khi phát triển cục bộ).",
+      });
+      return;
+    }
+
+    if (isLikelyServiceRoleKey(keyInput)) {
+      setFeedback({
+        type: "error",
+        message:
+          "Không được nhập khóa đặc quyền (service_role / secret key) vào trình duyệt. Hãy chỉ dùng Anon / Publishable Key.",
       });
       return;
     }
@@ -151,7 +197,8 @@ export const DatabaseModal: React.FC = () => {
         title: "Đã sao chép SQL Schema",
         message: "Mở Supabase → SQL Editor → Dán và bấm Run.",
       });
-      window.setTimeout(() => setCopiedSql(false), 2500);
+      window.clearTimeout(copyTimerRef.current ?? undefined);
+      copyTimerRef.current = window.setTimeout(() => setCopiedSql(false), 2500);
     } catch {
       addToast({
         type: "warning",
@@ -198,6 +245,17 @@ export const DatabaseModal: React.FC = () => {
       subtitle="Hoạt động tức thì với LocalStorage và hỗ trợ đồng bộ Cloud thời gian thực với Supabase"
       size="lg"
     >
+      {!isAdmin ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Yêu cầu quyền Quản trị viên</p>
+            <p className="leading-relaxed">
+              Chỉ tài khoản Ban Quản lý KTX đã xác thực mới có thể xem hoặc thay đổi cấu hình kết nối Cơ sở dữ liệu.
+            </p>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-5">
         {/* Live Connection Banner */}
         <div
@@ -303,7 +361,7 @@ export const DatabaseModal: React.FC = () => {
             },
             {
               id: "schema",
-              label: "SQL Schema (12 bảng)",
+              label: `SQL Schema (${SUPABASE_TABLES.length} bảng)`,
               icon: <Table2 className="h-3.5 w-3.5" />,
             },
             {
@@ -336,6 +394,8 @@ export const DatabaseModal: React.FC = () => {
                     <input
                       id="supabase-url"
                       type="url"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={urlInput}
                       onChange={(e) => setUrlInput(e.target.value)}
                       placeholder="https://xxxxxxxxxxxx.supabase.co"
@@ -359,9 +419,11 @@ export const DatabaseModal: React.FC = () => {
                       <input
                         id="supabase-key"
                         type={showKey ? "text" : "password"}
+                        autoComplete="off"
+                        spellCheck={false}
                         value={keyInput}
                         onChange={(e) => setKeyInput(e.target.value)}
-                        placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                        placeholder="sb_publishable_... hoặc anon key (JWT)"
                         className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                       />
                       <button
@@ -405,7 +467,7 @@ export const DatabaseModal: React.FC = () => {
                             onClick={() => setActiveTab("schema")}
                             className="inline-flex items-center gap-1 font-medium underline underline-offset-2"
                           >
-                            Mở tab SQL Schema để sao chép lệnh tạo 12 bảng →
+                            Mở tab SQL Schema để sao chép lệnh tạo {SUPABASE_TABLES.length} bảng →
                           </button>
                         )}
                       </div>
@@ -477,7 +539,7 @@ export const DatabaseModal: React.FC = () => {
                       <span className="font-medium text-blue-700 dark:text-blue-400">
                         Bước 2:
                       </span>{" "}
-                      Chuyển sang tab <strong>SQL Schema (12 bảng)</strong>, bấm{" "}
+                      Chuyển sang tab <strong>SQL Schema ({SUPABASE_TABLES.length} bảng)</strong>, bấm{" "}
                       <em>Sao chép SQL</em> → dán vào SQL Editor rồi bấm{" "}
                       <strong>Run</strong>.
                     </li>
@@ -528,7 +590,7 @@ export const DatabaseModal: React.FC = () => {
                 <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 dark:border-slate-700">
                   <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2 text-[11px] font-mono text-slate-400">
                     <span>
-                      supabase/schema.sql · PostgreSQL 15+ · 12 tables + Indexes
+                      supabase/schema.sql · PostgreSQL 15+ · {SUPABASE_TABLES.length} tables + admin_users + Indexes
                       + RLS
                     </span>
                     <span>{SUPABASE_SCHEMA_SQL.split("\n").length} dòng</span>
@@ -632,6 +694,7 @@ export const DatabaseModal: React.FC = () => {
           </motion.div>
         </AnimatePresence>
       </div>
+      )}
     </Modal>
   );
 };

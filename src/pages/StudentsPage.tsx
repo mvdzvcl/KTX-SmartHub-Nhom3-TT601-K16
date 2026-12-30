@@ -372,10 +372,11 @@ export const StudentsPage: React.FC = () => {
     1,
     Math.ceil(filteredStudents.length / PAGE_SIZE),
   );
+  const safeStudentPage = Math.min(Math.max(1, studentPage), studentTotalPages);
   const paginatedStudents = useMemo(() => {
-    const start = (studentPage - 1) * PAGE_SIZE;
+    const start = (safeStudentPage - 1) * PAGE_SIZE;
     return filteredStudents.slice(start, start + PAGE_SIZE);
-  }, [filteredStudents, studentPage]);
+  }, [filteredStudents, safeStudentPage]);
 
   // Tab 2 Filtered Registrations
   const pendingRegCount = useMemo(
@@ -450,10 +451,11 @@ export const StudentsPage: React.FC = () => {
     1,
     Math.ceil(filteredContracts.length / PAGE_SIZE),
   );
+  const safeContractPage = Math.min(Math.max(1, contractPage), contractTotalPages);
   const paginatedContracts = useMemo(() => {
-    const start = (contractPage - 1) * PAGE_SIZE;
+    const start = (safeContractPage - 1) * PAGE_SIZE;
     return filteredContracts.slice(start, start + PAGE_SIZE);
-  }, [filteredContracts, contractPage]);
+  }, [filteredContracts, safeContractPage]);
 
   // Handlers
   const openAddStudentModal = () => {
@@ -1276,7 +1278,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="px-4 pb-4">
                   <Pagination
-                    currentPage={studentPage}
+                    currentPage={safeStudentPage}
                     totalPages={studentTotalPages}
                     totalItems={filteredStudents.length}
                     pageSize={PAGE_SIZE}
@@ -1621,7 +1623,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="px-4 pb-4">
                   <Pagination
-                    currentPage={contractPage}
+                    currentPage={safeContractPage}
                     totalPages={contractTotalPages}
                     totalItems={filteredContracts.length}
                     pageSize={PAGE_SIZE}

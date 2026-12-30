@@ -396,7 +396,7 @@ const ThreeCtechN02Viewport: React.FC<{
     composer.addPass(bloomPass);
     composer.addPass(outputPass);
 
-    container.innerHTML = '';
+    container.replaceChildren();
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';

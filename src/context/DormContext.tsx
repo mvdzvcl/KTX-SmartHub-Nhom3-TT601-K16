@@ -35,6 +35,31 @@ import {
   seedSupabaseDatabase,
   syncBundleDiffToSupabase,
 } from '../services/dormRepository';
+import {
+  addMonthsClamped,
+  calculateInvoiceBreakdown,
+  canApproveRegistration,
+  canMarkInvoicePaid,
+  canRenewContract,
+  canToggleFacilityBooking,
+  canToggleLaundryMachine,
+  clampRoomIotState,
+  computeRoomStatus,
+  formatIsoDateLocal,
+  generateUniqueCode,
+  getDueDateForMonth,
+  hasDuplicateInvoiceForRoomMonth,
+  isValidEmail,
+  isValidVietnamPhone,
+  safeFiniteNumber,
+  sanitizeUserRole,
+  validateBuildingInput,
+  validateRoomAssignment,
+  validateRoomInput,
+  validateStudentInput,
+  validateUtilityReadingInput,
+  validateViolationInput,
+} from '../utils/dormValidation';
 import type {
   Announcement,
   AppNotification,
@@ -76,36 +101,7 @@ function generateId(prefix: string): string {
 }
 
 function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function addMonthsToDate(dateStr: string, months: number): string {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
-  const base = parts
-    ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]))
-    : new Date();
-  const targetMonth = base.getMonth() + months;
-  const result = new Date(base.getFullYear(), targetMonth, base.getDate());
-  const y = result.getFullYear();
-  const m = String(result.getMonth() + 1).padStart(2, '0');
-  const d = String(result.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function getDueDateForMonth(monthStr: string): string {
-  const match = /^(\d{4})-(\d{1,2})$/.exec(monthStr.trim());
-  if (!match) return addMonthsToDate(todayIsoDate(), 1);
-  let year = Number(match[1]);
-  let month = Number(match[2]) + 1;
-  if (month > 12) {
-    month = 1;
-    year += 1;
-  }
-  return `${year}-${String(month).padStart(2, '0')}-10`;
+  return formatIsoDateLocal();
 }
 
 function toHistoryMonthLabel(monthStr: string): string {
@@ -121,16 +117,8 @@ function getInitials(fullName: string): string {
   return `${words[words.length - 2][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 
-function computeRoomStatus(room: Room, occupantCount: number): RoomStatus {
-  if (room.status === 'maintenance') return 'maintenance';
-  if (occupantCount >= room.capacity) return 'full';
-  if (
-    occupantCount > 0 &&
-    (occupantCount >= room.capacity - 1 || occupantCount / room.capacity >= 0.75)
-  ) {
-    return 'almost_full';
-  }
-  return 'available';
+function safeArray<T>(value: unknown, fallback: T[]): T[] {
+  return Array.isArray(value) ? (value as T[]) : fallback;
 }
 
 function syncRoomsWithStudents(rooms: Room[], students: Student[]): Room[] {
@@ -164,7 +152,9 @@ function loadInitialState(): PersistedState {
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     if (
       !parsed ||
+      typeof parsed !== 'object' ||
       !parsed.data ||
+      typeof parsed.data !== 'object' ||
       !Array.isArray(parsed.data.buildings) ||
       !Array.isArray(parsed.data.rooms) ||
       !Array.isArray(parsed.data.students)
@@ -172,41 +162,51 @@ function loadInitialState(): PersistedState {
       return fallback;
     }
 
+    const students = safeArray(parsed.data.students, INITIAL_MOCK_DATA.students);
+    const rooms = syncRoomsWithStudents(
+      safeArray(parsed.data.rooms, INITIAL_MOCK_DATA.rooms),
+      students
+    );
+
     const mergedData: MockDataBundle = {
-      buildings: parsed.data.buildings ?? INITIAL_MOCK_DATA.buildings,
-      rooms: syncRoomsWithStudents(
-        parsed.data.rooms ?? INITIAL_MOCK_DATA.rooms,
-        parsed.data.students ?? INITIAL_MOCK_DATA.students
+      buildings: safeArray(parsed.data.buildings, INITIAL_MOCK_DATA.buildings),
+      rooms,
+      students,
+      registrations: safeArray(parsed.data.registrations, INITIAL_MOCK_DATA.registrations),
+      contracts: safeArray(parsed.data.contracts, INITIAL_MOCK_DATA.contracts),
+      utilityReadings: safeArray(
+        parsed.data.utilityReadings,
+        INITIAL_MOCK_DATA.utilityReadings
       ),
-      students: parsed.data.students ?? INITIAL_MOCK_DATA.students,
-      registrations: parsed.data.registrations ?? INITIAL_MOCK_DATA.registrations,
-      contracts: parsed.data.contracts ?? INITIAL_MOCK_DATA.contracts,
-      utilityReadings: parsed.data.utilityReadings ?? INITIAL_MOCK_DATA.utilityReadings,
-      invoices: parsed.data.invoices ?? INITIAL_MOCK_DATA.invoices,
-      maintenanceRequests:
-        parsed.data.maintenanceRequests ?? INITIAL_MOCK_DATA.maintenanceRequests,
-      violations: parsed.data.violations ?? INITIAL_MOCK_DATA.violations,
-      announcements: parsed.data.announcements ?? INITIAL_MOCK_DATA.announcements,
-      notifications: parsed.data.notifications ?? INITIAL_MOCK_DATA.notifications,
-      revenueHistory: parsed.data.revenueHistory ?? INITIAL_MOCK_DATA.revenueHistory,
-      gateCheckIns: parsed.data.gateCheckIns ?? INITIAL_MOCK_DATA.gateCheckIns,
-      passRequests: parsed.data.passRequests ?? INITIAL_MOCK_DATA.passRequests,
-      laundryMachines: parsed.data.laundryMachines ?? INITIAL_MOCK_DATA.laundryMachines,
-      facilityBookings: parsed.data.facilityBookings ?? INITIAL_MOCK_DATA.facilityBookings,
-      marketPosts: parsed.data.marketPosts ?? INITIAL_MOCK_DATA.marketPosts,
-      roomNotes: parsed.data.roomNotes ?? INITIAL_MOCK_DATA.roomNotes,
-      roomIotStates: parsed.data.roomIotStates ?? INITIAL_MOCK_DATA.roomIotStates,
+      invoices: safeArray(parsed.data.invoices, INITIAL_MOCK_DATA.invoices),
+      maintenanceRequests: safeArray(
+        parsed.data.maintenanceRequests,
+        INITIAL_MOCK_DATA.maintenanceRequests
+      ),
+      violations: safeArray(parsed.data.violations, INITIAL_MOCK_DATA.violations),
+      announcements: safeArray(parsed.data.announcements, INITIAL_MOCK_DATA.announcements),
+      notifications: safeArray(parsed.data.notifications, INITIAL_MOCK_DATA.notifications),
+      revenueHistory: safeArray(
+        parsed.data.revenueHistory,
+        INITIAL_MOCK_DATA.revenueHistory
+      ),
+      gateCheckIns: safeArray(parsed.data.gateCheckIns, INITIAL_MOCK_DATA.gateCheckIns),
+      passRequests: safeArray(parsed.data.passRequests, INITIAL_MOCK_DATA.passRequests),
+      laundryMachines: safeArray(
+        parsed.data.laundryMachines,
+        INITIAL_MOCK_DATA.laundryMachines
+      ),
+      facilityBookings: safeArray(
+        parsed.data.facilityBookings,
+        INITIAL_MOCK_DATA.facilityBookings
+      ),
+      marketPosts: safeArray(parsed.data.marketPosts, INITIAL_MOCK_DATA.marketPosts),
+      roomNotes: safeArray(parsed.data.roomNotes, INITIAL_MOCK_DATA.roomNotes),
+      roomIotStates: safeArray(parsed.data.roomIotStates, INITIAL_MOCK_DATA.roomIotStates),
     };
 
-    const rawUser = parsed.user ?? null;
-    // Never trust a cached localStorage Admin role — only restore after verifying a real Supabase Auth session
-    const sanitizedUser =
-      rawUser &&
-      (rawUser.role === 'admin' ||
-        ACTIVE_PORTAL_MODE === 'admin' ||
-        (ACTIVE_PORTAL_MODE === 'student' && rawUser.role !== 'student'))
-        ? null
-        : rawUser;
+    // Never trust a cached localStorage Admin role or malformed/spoofed role
+    const sanitizedUser = sanitizeUserRole(parsed.user, ACTIVE_PORTAL_MODE);
 
     return {
       data: mergedData,
@@ -413,9 +413,25 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const dbConnectedRef = useRef<boolean>(false);
   const skipNextSyncRef = useRef<boolean>(false);
   const lastSyncedDataRef = useRef<MockDataBundle>(persisted.data);
+  const dataRef = useRef<MockDataBundle>(persisted.data);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const { data, theme, user } = persisted;
+
+  // Keep latest data ref synced for atomic same-tick validation
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  // Clear pending toast timers on unmount to prevent memory leaks
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
 
   const openDatabaseModal = useCallback(() => setIsDatabaseModalOpen(true), []);
   const closeDatabaseModal = useCallback(() => setIsDatabaseModalOpen(false), []);
@@ -549,6 +565,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
             skipNextSyncRef.current = true;
             lastSyncedDataRef.current = normalized;
+            dataRef.current = normalized;
             setPersisted((prev) => ({ ...prev, data: normalized }));
           }
           setLastSyncedAt(new Date().toISOString());
@@ -623,19 +640,23 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [data]);
 
   const removeToast = useCallback((id: string) => {
+    const timerId = toastTimersRef.current.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      toastTimersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const addToast = useCallback(
-    (toast: Omit<ToastMessage, 'id'>) => {
-      const id = generateId('toast');
-      setToasts((prev) => [...prev.slice(-4), { ...toast, id }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
-    },
-    []
-  );
+  const addToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
+    const id = generateId('toast');
+    setToasts((prev) => [...prev.slice(-4), { ...toast, id }]);
+    const timerId = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+    toastTimersRef.current.set(id, timerId);
+  }, []);
 
   const pushNotification = useCallback(
     (
@@ -681,7 +702,10 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const found = data.students.find((s) => s.id === user.studentId);
       if (found) return found;
     }
-    return data.students.find((s) => s.status === 'active') ?? data.students[0] ?? null;
+    const emailMatch = data.students.find(
+      (s) => s.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+    );
+    return emailMatch ?? null;
   }, [user, data.students]);
 
   // Lookup helpers
@@ -858,6 +882,15 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
           error: 'Chức năng tạo tài khoản chỉ dành cho Sinh viên.',
         };
       }
+      if (!payload.fullName.trim()) {
+        return { ok: false, error: 'Vui lòng nhập họ và tên.' };
+      }
+      if (!isValidEmail(payload.email)) {
+        return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ.' };
+      }
+      if (!payload.password || payload.password.length < 6) {
+        return { ok: false, error: 'Mật khẩu cần tối thiểu 6 ký tự.' };
+      }
       const res = await registerStudentWithSupabase(payload);
       if (!res.ok || !res.user) {
         return { ok: false, error: res.error ?? 'Không thể tạo tài khoản.' };
@@ -895,7 +928,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const requestPasswordReset = useCallback(async (email: string) => {
     const trimmed = email.trim();
-    if (!trimmed || !trimmed.includes('@')) {
+    if (!isValidEmail(trimmed)) {
       return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ.' };
     }
     return requestPasswordResetWithSupabase(trimmed);
@@ -952,6 +985,9 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const trimmedEmail = email.trim();
       if (!trimmedEmail || !password) {
         return { ok: false, error: 'Vui lòng nhập đầy đủ email và mật khẩu Quản trị.' };
+      }
+      if (!isValidEmail(trimmedEmail)) {
+        return { ok: false, error: 'Địa chỉ email Quản trị không hợp lệ.' };
       }
 
       const authRes = await signInAdminWithSupabase(trimmedEmail, password);
@@ -1058,16 +1094,50 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Buildings & Rooms
   const addBuilding = useCallback(
     (input: Omit<Building, 'id'>): Building => {
-      const created: Building = { ...input, id: generateId('b') };
-      pushNotification(
-        (prev) => ({ ...prev, buildings: [...prev.buildings, created] }),
-        {
-          title: 'Thêm tòa nhà mới',
-          message: `Đã khởi tạo ${created.name} (${created.code}, ${created.floors} tầng).`,
-          type: 'success',
-          targetPage: 'rooms',
-        }
-      );
+      const normalized: Omit<Building, 'id'> = {
+        ...input,
+        code: input.code.trim().toUpperCase(),
+        name: input.name.trim(),
+        managerName: input.managerName.trim(),
+        description: input.description.trim(),
+      };
+      const check = validateBuildingInput(normalized, dataRef.current.buildings);
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể thêm tòa nhà',
+          message: check.error,
+        });
+        return { ...normalized, id: '' };
+      }
+
+      const created: Building = { ...normalized, id: generateId('b') };
+      dataRef.current = {
+        ...dataRef.current,
+        buildings: [...dataRef.current.buildings, created],
+      };
+      setPersisted((prev) => {
+        if (!validateBuildingInput(normalized, prev.data.buildings).ok) return prev;
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            buildings: [...prev.data.buildings, created],
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Thêm tòa nhà mới',
+                message: `Đã khởi tạo ${created.name} (${created.code}, ${created.floors} tầng).`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'rooms' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
       addToast({
         type: 'success',
         title: 'Đã thêm tòa nhà mới',
@@ -1075,7 +1145,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, pushNotification]
+    [addToast]
   );
 
   const addRoom = useCallback(
@@ -1085,24 +1155,59 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         amenities?: string[];
       }
     ): Room => {
+      const normalizedCode = input.code.trim().toUpperCase();
+      const check = validateRoomInput(
+        { ...input, code: normalizedCode },
+        dataRef.current.rooms,
+        dataRef.current.buildings
+      );
       const created: Room = {
         ...input,
-        id: generateId('r'),
+        code: normalizedCode,
+        id: check.ok ? generateId('r') : '',
         status: input.status ?? 'available',
         amenities: input.amenities ?? ['Điều hòa', 'Wifi tốc độ cao', 'Tủ cá nhân', 'Bàn học'],
       };
-      pushNotification(
-        (prev) => ({
-          ...prev,
-          rooms: syncRoomsWithStudents([...prev.rooms, created], prev.students),
-        }),
-        {
-          title: 'Thêm phòng mới',
-          message: `Phòng ${created.code} (${created.capacity} giường) vừa được thêm vào hệ thống.`,
-          type: 'success',
-          targetPage: 'rooms',
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể tạo phòng mới',
+          message: check.error,
+        });
+        return created;
+      }
+
+      dataRef.current = {
+        ...dataRef.current,
+        rooms: syncRoomsWithStudents(
+          [...dataRef.current.rooms, created],
+          dataRef.current.students
+        ),
+      };
+      setPersisted((prev) => {
+        if (!validateRoomInput(created, prev.data.rooms, prev.data.buildings).ok) {
+          return prev;
         }
-      );
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            rooms: syncRoomsWithStudents([...prev.data.rooms, created], prev.data.students),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Thêm phòng mới',
+                message: `Phòng ${created.code} (${created.capacity} giường) vừa được thêm vào hệ thống.`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'rooms' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
       addToast({
         type: 'success',
         title: `Đã tạo phòng ${created.code}`,
@@ -1110,19 +1215,22 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, pushNotification]
+    [addToast]
   );
 
   const updateRoomStatus = useCallback(
     (roomId: string, status: RoomStatus, note?: string) => {
-      const targetRoom = data.rooms.find((r) => r.id === roomId);
+      const targetRoom = dataRef.current.rooms.find((r) => r.id === roomId);
       if (!targetRoom) return;
+      const currentOccupants = dataRef.current.students.filter(
+        (s) => s.roomId === roomId && s.status !== 'checked_out'
+      ).length;
 
-      pushNotification((prev) => {
-        const occupants = prev.students.filter(
+      const applyRoomStatus = (prevData: MockDataBundle): MockDataBundle => {
+        const occupants = prevData.students.filter(
           (s) => s.roomId === roomId && s.status !== 'checked_out'
         ).length;
-        const nextRooms = prev.rooms.map((r) => {
+        const nextRooms = prevData.rooms.map((r) => {
           if (r.id !== roomId) return r;
           const resolvedStatus =
             status === 'maintenance'
@@ -1134,105 +1242,123 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             note: note !== undefined ? note : r.note,
           };
         });
-        return { ...prev, rooms: nextRooms };
-      });
+        return { ...prevData, rooms: nextRooms };
+      };
+
+      dataRef.current = applyRoomStatus(dataRef.current);
+      setPersisted((prev) => ({ ...prev, data: applyRoomStatus(prev.data) }));
 
       addToast({
-        type: 'success',
+        type: status === 'maintenance' && currentOccupants > 0 ? 'warning' : 'success',
         title: `Đã cập nhật phòng ${targetRoom.code}`,
         message:
           status === 'maintenance'
-            ? 'Phòng đã chuyển sang trạng thái bảo trì.'
+            ? currentOccupants > 0
+              ? `Phòng chuyển sang bảo trì (lưu ý đang có ${currentOccupants} sinh viên).`
+              : 'Phòng đã chuyển sang trạng thái bảo trì.'
             : 'Trạng thái phòng đã được cập nhật.',
       });
     },
-    [addToast, data.rooms, pushNotification]
+    [addToast]
   );
 
   const assignStudentToRoom = useCallback(
     (studentId: string, roomId: string): boolean => {
-      const student = data.students.find((s) => s.id === studentId);
-      const room = data.rooms.find((r) => r.id === roomId);
-
-      if (!student || !room) {
+      const current = dataRef.current;
+      const student = current.students.find((s) => s.id === studentId);
+      const room = current.rooms.find((r) => r.id === roomId);
+      const check = validateRoomAssignment(student, room, current.students);
+      if (!check.ok || !student || !room) {
         addToast({
           type: 'error',
-          title: 'Không thể xếp phòng',
-          message: 'Thông tin sinh viên hoặc phòng không tồn tại.',
+          title: room?.status === 'maintenance' ? `Phòng ${room.code} đang bảo trì` : 'Không thể xếp phòng',
+          message: check.error,
         });
         return false;
       }
 
-      if (room.status === 'maintenance') {
+      if (student.roomId === roomId && student.status === 'active') {
         addToast({
-          type: 'error',
-          title: `Phòng ${room.code} đang bảo trì`,
-          message: 'Vui lòng chọn phòng khác đang hoạt động.',
+          type: 'info',
+          title: 'Sinh viên đã ở phòng này',
+          message: `${student.fullName} hiện đang lưu trú tại phòng ${room.code}.`,
         });
-        return false;
-      }
-
-      const occupants = data.students.filter(
-        (s) => s.roomId === roomId && s.status !== 'checked_out' && s.id !== studentId
-      );
-      if (occupants.length >= room.capacity) {
-        addToast({
-          type: 'error',
-          title: `Phòng ${room.code} đã đủ người`,
-          message: `Phòng đã đạt sức chứa tối đa ${room.capacity}/${room.capacity} giường.`,
-        });
-        return false;
+        return true;
       }
 
       const today = todayIsoDate();
-      pushNotification(
-        (prev) => {
-          const nextStudents = prev.students.map((s) =>
-            s.id === studentId ? { ...s, roomId, status: 'active' as const } : s
-          );
-
-          const hasOpenContract = prev.contracts.some(
-            (c) => c.studentId === studentId && c.status !== 'terminated'
-          );
-
-          const nextContracts: Contract[] = hasOpenContract
-            ? prev.contracts.map((c) =>
-                c.studentId === studentId && c.status !== 'terminated'
-                  ? { ...c, roomId, monthlyRent: room.pricePerMonth }
-                  : c
-              )
-            : [
-                {
-                  id: generateId('ct'),
-                  contractCode: `HD-KTX-${new Date().getFullYear()}-${String(
-                    prev.contracts.length + 1
-                  ).padStart(3, '0')}`,
-                  studentId,
-                  roomId,
-                  startDate: today,
-                  endDate: addMonthsToDate(today, 6),
-                  monthlyRent: room.pricePerMonth,
-                  deposit: room.pricePerMonth,
-                  status: 'active',
-                  createdAt: today,
-                },
-                ...prev.contracts,
-              ];
-
-          return {
-            ...prev,
-            students: nextStudents,
-            contracts: nextContracts,
-            rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
-          };
-        },
-        {
-          title: 'Xếp phòng thành công',
-          message: `Sinh viên ${student.fullName} (${student.studentCode}) đã được xếp vào phòng ${room.code}.`,
-          type: 'success',
-          targetPage: 'rooms',
+      const applyAssignment = (prevData: MockDataBundle): MockDataBundle | null => {
+        const sTarget = prevData.students.find((s) => s.id === studentId);
+        const rTarget = prevData.rooms.find((r) => r.id === roomId);
+        if (!validateRoomAssignment(sTarget, rTarget, prevData.students).ok || !rTarget) {
+          return null;
         }
-      );
+        const nextStudents = prevData.students.map((s) =>
+          s.id === studentId ? { ...s, roomId, status: 'active' as const } : s
+        );
+        const hasOpenContract = prevData.contracts.some(
+          (c) => c.studentId === studentId && c.status !== 'terminated'
+        );
+        const nextContracts: Contract[] = hasOpenContract
+          ? prevData.contracts.map((c) =>
+              c.studentId === studentId && c.status !== 'terminated'
+                ? { ...c, roomId, monthlyRent: rTarget.pricePerMonth }
+                : c
+            )
+          : [
+              {
+                id: generateId('ct'),
+                contractCode: generateUniqueCode(
+                  `HD-KTX-${new Date().getFullYear()}-`,
+                  prevData.contracts.map((c) => c.contractCode),
+                  3,
+                  1
+                ),
+                studentId,
+                roomId,
+                startDate: today,
+                endDate: addMonthsClamped(today, 6),
+                monthlyRent: rTarget.pricePerMonth,
+                deposit: rTarget.pricePerMonth,
+                status: 'active',
+                createdAt: today,
+              },
+              ...prevData.contracts,
+            ];
+        return {
+          ...prevData,
+          students: nextStudents,
+          contracts: nextContracts,
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const nextSnapshot = applyAssignment(current);
+      if (!nextSnapshot) return false;
+      dataRef.current = nextSnapshot;
+
+      setPersisted((prev) => {
+        const applied = applyAssignment(prev.data);
+        if (!applied) return prev;
+        return {
+          ...prev,
+          data: {
+            ...applied,
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Xếp phòng thành công',
+                message: `Sinh viên ${student.fullName} (${student.studentCode}) đã được xếp vào phòng ${room.code}.`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'rooms' as const,
+              },
+              ...applied.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -1241,82 +1367,88 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return true;
     },
-    [addToast, data.rooms, data.students, pushNotification]
+    [addToast]
   );
 
   const transferStudentRoom = useCallback(
     (studentId: string, newRoomId: string): boolean => {
-      const student = data.students.find((s) => s.id === studentId);
-      const targetRoom = data.rooms.find((r) => r.id === newRoomId);
-
-      if (!student || !targetRoom) {
+      const current = dataRef.current;
+      const student = current.students.find((s) => s.id === studentId);
+      const targetRoom = current.rooms.find((r) => r.id === newRoomId);
+      const check = validateRoomAssignment(student, targetRoom, current.students, {
+        requireDifferentRoom: true,
+      });
+      if (!check.ok || !student || !targetRoom) {
         addToast({
-          type: 'error',
-          title: 'Không thể chuyển phòng',
-          message: 'Không tìm thấy thông tin sinh viên hoặc phòng đích.',
-        });
-        return false;
-      }
-
-      if (student.roomId === newRoomId) {
-        addToast({
-          type: 'warning',
-          title: 'Trùng phòng hiện tại',
-          message: `${student.fullName} hiện đang ở phòng ${targetRoom.code}.`,
-        });
-        return false;
-      }
-
-      if (targetRoom.status === 'maintenance') {
-        addToast({
-          type: 'error',
-          title: `Phòng ${targetRoom.code} đang bảo trì`,
-          message: 'Không thể chuyển sinh viên sang phòng đang sửa chữa.',
-        });
-        return false;
-      }
-
-      const targetOccupants = data.students.filter(
-        (s) => s.roomId === newRoomId && s.status !== 'checked_out'
-      );
-      if (targetOccupants.length >= targetRoom.capacity) {
-        addToast({
-          type: 'error',
-          title: `Phòng ${targetRoom.code} đã đầy`,
-          message: 'Vui lòng chọn phòng khác còn giường trống.',
+          type: student && targetRoom && student.roomId === newRoomId ? 'warning' : 'error',
+          title:
+            student && targetRoom && student.roomId === newRoomId
+              ? 'Trùng phòng hiện tại'
+              : targetRoom?.status === 'maintenance'
+                ? `Phòng ${targetRoom.code} đang bảo trì`
+                : 'Không thể chuyển phòng',
+          message: check.error,
         });
         return false;
       }
 
       const oldRoom = student.roomId
-        ? data.rooms.find((r) => r.id === student.roomId)
+        ? current.rooms.find((r) => r.id === student.roomId)
         : undefined;
 
-      pushNotification(
-        (prev) => {
-          const nextStudents = prev.students.map((s) =>
-            s.id === studentId ? { ...s, roomId: newRoomId, status: 'active' as const } : s
-          );
-          const nextContracts = prev.contracts.map((c) =>
-            c.studentId === studentId && c.status !== 'terminated'
-              ? { ...c, roomId: newRoomId, monthlyRent: targetRoom.pricePerMonth }
-              : c
-          );
-
-          return {
-            ...prev,
-            students: nextStudents,
-            contracts: nextContracts,
-            rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
-          };
-        },
-        {
-          title: 'Chuyển phòng nội trú',
-          message: `${student.fullName} đã chuyển từ phòng ${oldRoom?.code ?? 'Chưa xếp'} sang phòng ${targetRoom.code}.`,
-          type: 'info',
-          targetPage: 'rooms',
+      const applyTransfer = (prevData: MockDataBundle): MockDataBundle | null => {
+        const sTarget = prevData.students.find((s) => s.id === studentId);
+        const rTarget = prevData.rooms.find((r) => r.id === newRoomId);
+        if (
+          !validateRoomAssignment(sTarget, rTarget, prevData.students, {
+            requireDifferentRoom: true,
+          }).ok ||
+          !rTarget
+        ) {
+          return null;
         }
-      );
+        const nextStudents = prevData.students.map((s) =>
+          s.id === studentId ? { ...s, roomId: newRoomId, status: 'active' as const } : s
+        );
+        const nextContracts = prevData.contracts.map((c) =>
+          c.studentId === studentId && c.status !== 'terminated'
+            ? { ...c, roomId: newRoomId, monthlyRent: rTarget.pricePerMonth }
+            : c
+        );
+        return {
+          ...prevData,
+          students: nextStudents,
+          contracts: nextContracts,
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const nextSnapshot = applyTransfer(current);
+      if (!nextSnapshot) return false;
+      dataRef.current = nextSnapshot;
+
+      setPersisted((prev) => {
+        const applied = applyTransfer(prev.data);
+        if (!applied) return prev;
+        return {
+          ...prev,
+          data: {
+            ...applied,
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Chuyển phòng nội trú',
+                message: `${student.fullName} đã chuyển từ phòng ${oldRoom?.code ?? 'Chưa xếp'} sang phòng ${targetRoom.code}.`,
+                type: 'info' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'rooms' as const,
+              },
+              ...applied.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -1325,7 +1457,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return true;
     },
-    [addToast, data.rooms, data.students, pushNotification]
+    [addToast]
   );
 
   // Students
@@ -1336,28 +1468,76 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt?: string;
       }
     ): Student => {
-      const created: Student = {
+      const normalized: Omit<Student, 'id' | 'createdAt' | 'roomId'> & {
+        roomId: string | null;
+        createdAt: string;
+      } = {
         ...input,
-        id: generateId('st'),
-        roomId: input.roomId ?? null,
+        studentCode: input.studentCode.trim().toUpperCase(),
+        fullName: input.fullName.trim(),
+        cccd: input.cccd.trim(),
+        phone: input.phone.trim(),
+        email: input.email.trim(),
+        className: input.className.trim(),
+        faculty: input.faculty.trim(),
+        hometown: input.hometown.trim(),
+        roomId: input.status === 'checked_out' ? null : (input.roomId ?? null),
         createdAt: input.createdAt ?? todayIsoDate(),
       };
-      pushNotification(
-        (prev) => {
-          const nextStudents = [created, ...prev.students];
-          return {
-            ...prev,
-            students: nextStudents,
-            rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
-          };
-        },
-        {
-          title: 'Thêm hồ sơ sinh viên',
-          message: `Đã thêm sinh viên ${created.fullName} (${created.studentCode}).`,
-          type: 'success',
-          targetPage: 'students',
+
+      const check = validateStudentInput(normalized, dataRef.current.students, {
+        isUpdate: false,
+        rooms: dataRef.current.rooms,
+      });
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể thêm sinh viên',
+          message: check.error,
+        });
+        return { ...normalized, id: '' };
+      }
+
+      const created: Student = { ...normalized, id: generateId('st') };
+      dataRef.current = {
+        ...dataRef.current,
+        students: [created, ...dataRef.current.students],
+        rooms: syncRoomsWithStudents(dataRef.current.rooms, [
+          created,
+          ...dataRef.current.students,
+        ]),
+      };
+      setPersisted((prev) => {
+        if (
+          !validateStudentInput(created, prev.data.students, {
+            isUpdate: false,
+            rooms: prev.data.rooms,
+          }).ok
+        ) {
+          return prev;
         }
-      );
+        const nextStudents = [created, ...prev.data.students];
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            students: nextStudents,
+            rooms: syncRoomsWithStudents(prev.data.rooms, nextStudents),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Thêm hồ sơ sinh viên',
+                message: `Đã thêm sinh viên ${created.fullName} (${created.studentCode}).`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'students' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
       addToast({
         type: 'success',
         title: 'Đã thêm sinh viên',
@@ -1365,28 +1545,76 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, pushNotification]
+    [addToast]
   );
 
   const updateStudent = useCallback(
     (id: string, updates: Partial<Student>) => {
-      const target = data.students.find((s) => s.id === id);
+      const current = dataRef.current;
+      const target = current.students.find((s) => s.id === id);
       if (!target) return;
 
-      pushNotification((prev) => {
-        const isCheckingOut = updates.status === 'checked_out';
-        const nextStudents = prev.students.map((s) => {
+      const sanitizedUpdates: Partial<Student> = { ...updates };
+      if (sanitizedUpdates.studentCode !== undefined) {
+        sanitizedUpdates.studentCode = sanitizedUpdates.studentCode.trim().toUpperCase();
+      }
+      if (sanitizedUpdates.fullName !== undefined) {
+        sanitizedUpdates.fullName = sanitizedUpdates.fullName.trim();
+      }
+      if (sanitizedUpdates.cccd !== undefined) {
+        sanitizedUpdates.cccd = sanitizedUpdates.cccd.trim();
+      }
+      if (sanitizedUpdates.phone !== undefined) {
+        sanitizedUpdates.phone = sanitizedUpdates.phone.trim();
+      }
+      if (sanitizedUpdates.email !== undefined) {
+        sanitizedUpdates.email = sanitizedUpdates.email.trim();
+      }
+      if (sanitizedUpdates.status === 'checked_out') {
+        sanitizedUpdates.roomId = null;
+      }
+
+      const check = validateStudentInput(sanitizedUpdates, current.students, {
+        isUpdate: true,
+        excludeId: id,
+        rooms: current.rooms,
+      });
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể cập nhật hồ sơ',
+          message: check.error,
+        });
+        return;
+      }
+
+      const applyUpdateStudent = (prevData: MockDataBundle): MockDataBundle | null => {
+        if (
+          !validateStudentInput(sanitizedUpdates, prevData.students, {
+            isUpdate: true,
+            excludeId: id,
+            rooms: prevData.rooms,
+          }).ok
+        ) {
+          return null;
+        }
+        const isCheckingOut = sanitizedUpdates.status === 'checked_out';
+        const nextStudents = prevData.students.map((s) => {
           if (s.id !== id) return s;
           return {
             ...s,
-            ...updates,
+            ...sanitizedUpdates,
             id: s.id,
-            roomId: isCheckingOut ? null : updates.roomId !== undefined ? updates.roomId : s.roomId,
+            roomId: isCheckingOut
+              ? null
+              : sanitizedUpdates.roomId !== undefined
+                ? sanitizedUpdates.roomId
+                : s.roomId,
           };
         });
 
         const nextContracts = isCheckingOut
-          ? prev.contracts.map((c) =>
+          ? prevData.contracts.map((c) =>
               c.studentId === id && c.status !== 'terminated'
                 ? {
                     ...c,
@@ -1395,53 +1623,60 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   }
                 : c
             )
-          : prev.contracts;
+          : prevData.contracts;
+
+        return {
+          ...prevData,
+          students: nextStudents,
+          contracts: nextContracts,
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const updatedSnapshot = applyUpdateStudent(current);
+      if (updatedSnapshot) {
+        dataRef.current = updatedSnapshot;
+      }
+
+      setPersisted((prev) => {
+        const applied = applyUpdateStudent(prev.data);
+        if (!applied) return prev;
+        const nextUser =
+          prev.user?.role === 'student' && prev.user.studentId === id
+            ? {
+                ...prev.user,
+                name: sanitizedUpdates.fullName ?? prev.user.name,
+                email: sanitizedUpdates.email ?? prev.user.email,
+                title: `Sinh viên · ${sanitizedUpdates.studentCode ?? target.studentCode}`,
+                avatarInitials: getInitials(sanitizedUpdates.fullName ?? prev.user.name),
+              }
+            : prev.user;
 
         return {
           ...prev,
-          students: nextStudents,
-          contracts: nextContracts,
-          rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
+          user: nextUser,
+          data: applied,
         };
-      });
-
-      // Keep logged-in student auth header synced if editing self
-      setPersisted((prev) => {
-        if (prev.user?.role === 'student' && prev.user.studentId === id) {
-          const nextName = updates.fullName ?? prev.user.name;
-          const nextEmail = updates.email ?? prev.user.email;
-          const nextCode = updates.studentCode ?? target.studentCode;
-          return {
-            ...prev,
-            user: {
-              ...prev.user,
-              name: nextName,
-              email: nextEmail,
-              title: `Sinh viên · ${nextCode}`,
-              avatarInitials: getInitials(nextName),
-            },
-          };
-        }
-        return prev;
       });
 
       addToast({
         type: 'success',
         title: 'Đã cập nhật hồ sơ',
-        message: `Thông tin sinh viên ${updates.fullName ?? target.fullName} đã được lưu.`,
+        message: `Thông tin sinh viên ${sanitizedUpdates.fullName ?? target.fullName} đã được lưu.`,
       });
     },
-    [addToast, data.students, pushNotification]
+    [addToast]
   );
 
   const deleteStudent = useCallback(
     (id: string) => {
-      const target = data.students.find((s) => s.id === id);
+      const target = dataRef.current.students.find((s) => s.id === id);
       if (!target) return;
 
-      pushNotification((prev) => {
-        const nextStudents = prev.students.filter((s) => s.id !== id);
-        const nextContracts = prev.contracts.map((c) =>
+      const applyDeleteStudent = (prevData: MockDataBundle): MockDataBundle | null => {
+        if (!prevData.students.some((s) => s.id === id)) return null;
+        const nextStudents = prevData.students.filter((s) => s.id !== id);
+        const nextContracts = prevData.contracts.map((c) =>
           c.studentId === id && c.status !== 'terminated'
             ? {
                 ...c,
@@ -1451,10 +1686,27 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : c
         );
         return {
-          ...prev,
+          ...prevData,
           students: nextStudents,
           contracts: nextContracts,
-          rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const deletedSnapshot = applyDeleteStudent(dataRef.current);
+      if (deletedSnapshot) {
+        dataRef.current = deletedSnapshot;
+      }
+
+      setPersisted((prev) => {
+        const applied = applyDeleteStudent(prev.data);
+        if (!applied) return prev;
+        const nextUser =
+          prev.user?.role === 'student' && prev.user.studentId === id ? null : prev.user;
+        return {
+          ...prev,
+          user: nextUser,
+          data: applied,
         };
       });
 
@@ -1464,7 +1716,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `${target.fullName} (${target.studentCode}) đã được gỡ khỏi danh sách.`,
       });
     },
-    [addToast, data.students, pushNotification]
+    [addToast]
   );
 
   // Registrations & Contracts
@@ -1474,12 +1726,46 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         submittedAt?: string;
       }
     ): RegistrationApplication => {
-      const created: RegistrationApplication = {
+      const normalized: RegistrationApplication = {
         ...input,
-        id: generateId('reg'),
+        id: '',
+        studentCode: input.studentCode.trim().toUpperCase(),
+        fullName: input.fullName.trim(),
+        className: input.className.trim(),
+        faculty: input.faculty.trim(),
+        cccd: input.cccd.trim(),
+        phone: input.phone.trim(),
+        email: input.email.trim(),
+        hometown: input.hometown.trim(),
         submittedAt: input.submittedAt ?? todayIsoDate(),
         status: 'pending',
       };
+      if (!normalized.studentCode || !normalized.fullName) {
+        addToast({
+          type: 'error',
+          title: 'Thiếu thông tin đăng ký',
+          message: 'Vui lòng nhập đầy đủ Họ và tên và Mã số sinh viên.',
+        });
+        return normalized;
+      }
+      if (normalized.phone && !isValidVietnamPhone(normalized.phone)) {
+        addToast({
+          type: 'error',
+          title: 'Số điện thoại không hợp lệ',
+          message: 'Vui lòng kiểm tra lại số điện thoại liên hệ.',
+        });
+        return normalized;
+      }
+      if (normalized.email && !isValidEmail(normalized.email)) {
+        addToast({
+          type: 'error',
+          title: 'Email không hợp lệ',
+          message: 'Vui lòng kiểm tra lại địa chỉ email.',
+        });
+        return normalized;
+      }
+
+      const created: RegistrationApplication = { ...normalized, id: generateId('reg') };
       pushNotification(
         (prev) => ({
           ...prev,
@@ -1504,131 +1790,146 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const approveRegistration = useCallback(
     (appId: string, roomId: string, months = 6): boolean => {
-      const app = data.registrations.find((r) => r.id === appId);
-      const room = data.rooms.find((r) => r.id === roomId);
-
-      if (!app || !room) {
+      const current = dataRef.current;
+      const app = current.registrations.find((r) => r.id === appId);
+      const room = current.rooms.find((r) => r.id === roomId);
+      const check = canApproveRegistration(app, room, current.students, months);
+      if (!check.ok || !app || !room) {
         addToast({
-          type: 'error',
-          title: 'Không thể duyệt đơn',
-          message: 'Đơn đăng ký hoặc phòng được chọn không tồn tại.',
-        });
-        return false;
-      }
-
-      if (room.status === 'maintenance') {
-        addToast({
-          type: 'error',
-          title: `Phòng ${room.code} đang bảo trì`,
-          message: 'Vui lòng chọn một phòng đang hoạt động.',
-        });
-        return false;
-      }
-
-      const occupants = data.students.filter(
-        (s) => s.roomId === roomId && s.status !== 'checked_out'
-      );
-      if (occupants.length >= room.capacity) {
-        addToast({
-          type: 'error',
-          title: `Phòng ${room.code} đã hết chỗ`,
-          message: 'Vui lòng chọn phòng khác còn giường trống.',
+          type: app && app.status !== 'pending' ? 'warning' : 'error',
+          title:
+            app && app.status !== 'pending'
+              ? 'Đơn đã được xử lý'
+              : room?.status === 'maintenance'
+                ? `Phòng ${room.code} đang bảo trì`
+                : 'Không thể duyệt đơn',
+          message: check.error,
         });
         return false;
       }
 
       const today = todayIsoDate();
-      pushNotification(
-        (prev) => {
-          const existingStudent = prev.students.find(
-            (s) =>
-              s.studentCode.toLowerCase() === app.studentCode.toLowerCase() ||
-              s.email.toLowerCase() === app.email.toLowerCase()
+      const applyApproval = (prevData: MockDataBundle): MockDataBundle | null => {
+        const aTarget = prevData.registrations.find((r) => r.id === appId);
+        const rTarget = prevData.rooms.find((r) => r.id === roomId);
+        if (
+          !canApproveRegistration(aTarget, rTarget, prevData.students, months).ok ||
+          !aTarget ||
+          !rTarget
+        ) {
+          return null;
+        }
+
+        const existingStudent = prevData.students.find(
+          (s) =>
+            s.studentCode.trim().toLowerCase() === aTarget.studentCode.trim().toLowerCase() ||
+            s.email.trim().toLowerCase() === aTarget.email.trim().toLowerCase()
+        );
+
+        let studentId: string;
+        let nextStudents: Student[];
+
+        if (existingStudent) {
+          studentId = existingStudent.id;
+          nextStudents = prevData.students.map((s) =>
+            s.id === existingStudent.id ? { ...s, roomId, status: 'active' as const } : s
           );
-
-          let studentId: string;
-          let nextStudents: Student[];
-
-          if (existingStudent) {
-            studentId = existingStudent.id;
-            nextStudents = prev.students.map((s) =>
-              s.id === existingStudent.id
-                ? { ...s, roomId, status: 'active' as const }
-                : s
-            );
-          } else {
-            studentId = generateId('st');
-            const newStudent: Student = {
-              id: studentId,
-              studentCode: app.studentCode,
-              fullName: app.fullName,
-              gender: app.gender,
-              dateOfBirth: '2006-08-15',
-              className: app.className,
-              faculty: app.faculty,
-              cccd: app.cccd,
-              phone: app.phone,
-              email: app.email,
-              hometown: app.hometown,
-              roomId,
-              status: 'active',
-              createdAt: today,
-            };
-            nextStudents = [newStudent, ...prev.students];
-          }
-
-          const nextRegistrations = prev.registrations.map((r) =>
-            r.id === appId
-              ? {
-                  ...r,
-                  status: 'approved' as const,
-                  assignedRoomId: roomId,
-                  rejectReason: undefined,
-                }
-              : r
-          );
-
-          // Terminate any old active contract for same student before creating new one
-          const updatedOldContracts = prev.contracts.map((c) =>
-            c.studentId === studentId && c.status !== 'terminated'
-              ? {
-                  ...c,
-                  status: 'terminated' as const,
-                  terminationNote: 'Thay thế bởi hợp đồng đăng ký mới',
-                }
-              : c
-          );
-
-          const newContract: Contract = {
-            id: generateId('ct'),
-            contractCode: `HD-KTX-${new Date().getFullYear()}-${String(
-              prev.contracts.length + 1
-            ).padStart(3, '0')}`,
-            studentId,
+        } else {
+          studentId = generateId('st');
+          const newStudent: Student = {
+            id: studentId,
+            studentCode: aTarget.studentCode,
+            fullName: aTarget.fullName,
+            gender: aTarget.gender,
+            dateOfBirth: '2006-08-15',
+            className: aTarget.className,
+            faculty: aTarget.faculty,
+            cccd: aTarget.cccd,
+            phone: aTarget.phone,
+            email: aTarget.email,
+            hometown: aTarget.hometown,
             roomId,
-            startDate: today,
-            endDate: addMonthsToDate(today, months),
-            monthlyRent: room.pricePerMonth,
-            deposit: room.pricePerMonth,
             status: 'active',
             createdAt: today,
           };
-
-          return {
-            ...prev,
-            students: nextStudents,
-            registrations: nextRegistrations,
-            contracts: [newContract, ...updatedOldContracts],
-            rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
-          };
-        },
-        {
-          title: 'Đã duyệt đơn đăng ký',
-          message: `Đơn của ${app.fullName} đã được duyệt, xếp phòng ${room.code} và khởi tạo hợp đồng ${months} tháng.`,
-          type: 'success',
-          targetPage: 'students',
+          nextStudents = [newStudent, ...prevData.students];
         }
-      );
+
+        const nextRegistrations = prevData.registrations.map((r) =>
+          r.id === appId
+            ? {
+                ...r,
+                status: 'approved' as const,
+                assignedRoomId: roomId,
+                rejectReason: undefined,
+              }
+            : r
+        );
+
+        // Terminate any old active contract for same student before creating new one
+        const updatedOldContracts = prevData.contracts.map((c) =>
+          c.studentId === studentId && c.status !== 'terminated'
+            ? {
+                ...c,
+                status: 'terminated' as const,
+                terminationNote: 'Thay thế bởi hợp đồng đăng ký mới',
+              }
+            : c
+        );
+
+        const newContract: Contract = {
+          id: generateId('ct'),
+          contractCode: generateUniqueCode(
+            `HD-KTX-${new Date().getFullYear()}-`,
+            prevData.contracts.map((c) => c.contractCode),
+            3,
+            1
+          ),
+          studentId,
+          roomId,
+          startDate: today,
+          endDate: addMonthsClamped(today, months),
+          monthlyRent: rTarget.pricePerMonth,
+          deposit: rTarget.pricePerMonth,
+          status: 'active',
+          createdAt: today,
+        };
+
+        return {
+          ...prevData,
+          students: nextStudents,
+          registrations: nextRegistrations,
+          contracts: [newContract, ...updatedOldContracts],
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const nextSnapshot = applyApproval(current);
+      if (!nextSnapshot) return false;
+      dataRef.current = nextSnapshot;
+
+      setPersisted((prev) => {
+        const applied = applyApproval(prev.data);
+        if (!applied) return prev;
+        return {
+          ...prev,
+          data: {
+            ...applied,
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Đã duyệt đơn đăng ký',
+                message: `Đơn của ${app.fullName} đã được duyệt, xếp phòng ${room.code} và khởi tạo hợp đồng ${months} tháng.`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'students' as const,
+              },
+              ...applied.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -1637,34 +1938,67 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return true;
     },
-    [addToast, data.registrations, data.rooms, data.students, pushNotification]
+    [addToast]
   );
 
   const rejectRegistration = useCallback(
     (appId: string, reason: string) => {
-      const app = data.registrations.find((r) => r.id === appId);
+      const app = dataRef.current.registrations.find((r) => r.id === appId);
       if (!app) return;
-
-      pushNotification(
-        (prev) => ({
-          ...prev,
-          registrations: prev.registrations.map((r) =>
-            r.id === appId
-              ? {
-                  ...r,
-                  status: 'rejected' as const,
-                  rejectReason: reason.trim() || 'Không đáp ứng tiêu chí xếp phòng hiện tại.',
-                }
-              : r
-          ),
-        }),
-        {
-          title: 'Đã từ chối đơn đăng ký',
-          message: `Đơn của ${app.fullName} (${app.studentCode}) đã bị từ chối.`,
+      if (app.status !== 'pending') {
+        addToast({
           type: 'warning',
-          targetPage: 'students',
-        }
-      );
+          title: 'Đơn đã được xử lý',
+          message:
+            app.status === 'approved'
+              ? 'Không thể từ chối đơn đăng ký đã phê duyệt.'
+              : 'Đơn đăng ký này đã bị từ chối trước đó.',
+        });
+        return;
+      }
+
+      const resolvedReason =
+        reason.trim() || 'Không đáp ứng tiêu chí xếp phòng hiện tại.';
+      dataRef.current = {
+        ...dataRef.current,
+        registrations: dataRef.current.registrations.map((r) =>
+          r.id === appId
+            ? { ...r, status: 'rejected' as const, rejectReason: resolvedReason }
+            : r
+        ),
+      };
+
+      setPersisted((prev) => {
+        const existing = prev.data.registrations.find((r) => r.id === appId);
+        if (!existing || existing.status !== 'pending') return prev;
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            registrations: prev.data.registrations.map((r) =>
+              r.id === appId
+                ? {
+                    ...r,
+                    status: 'rejected' as const,
+                    rejectReason: resolvedReason,
+                  }
+                : r
+            ),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Đã từ chối đơn đăng ký',
+                message: `Đơn của ${app.fullName} (${app.studentCode}) đã bị từ chối.`,
+                type: 'warning' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'students' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'warning',
@@ -1672,31 +2006,58 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `Đã lưu lý do từ chối cho ${app.fullName}.`,
       });
     },
-    [addToast, data.registrations, pushNotification]
+    [addToast]
   );
 
   const renewContract = useCallback(
     (contractId: string, additionalMonths: number) => {
-      const contract = data.contracts.find((c) => c.id === contractId);
-      if (!contract) return;
-      const newEndDate = addMonthsToDate(contract.endDate, additionalMonths);
+      const contract = dataRef.current.contracts.find((c) => c.id === contractId);
+      const check = canRenewContract(contract, additionalMonths);
+      if (!check.ok || !contract) {
+        addToast({
+          type: 'error',
+          title: 'Không thể gia hạn hợp đồng',
+          message: check.error,
+        });
+        return;
+      }
+      const newEndDate = addMonthsClamped(contract.endDate, additionalMonths);
+      dataRef.current = {
+        ...dataRef.current,
+        contracts: dataRef.current.contracts.map((c) =>
+          c.id === contractId
+            ? { ...c, endDate: newEndDate, status: 'active' as const }
+            : c
+        ),
+      };
 
-      pushNotification(
-        (prev) => ({
+      setPersisted((prev) => {
+        const existing = prev.data.contracts.find((c) => c.id === contractId);
+        if (!canRenewContract(existing, additionalMonths).ok || !existing) return prev;
+        return {
           ...prev,
-          contracts: prev.contracts.map((c) =>
-            c.id === contractId
-              ? { ...c, endDate: newEndDate, status: 'active' as const }
-              : c
-          ),
-        }),
-        {
-          title: 'Gia hạn hợp đồng nội trú',
-          message: `Hợp đồng ${contract.contractCode} đã được gia hạn thêm ${additionalMonths} tháng.`,
-          type: 'success',
-          targetPage: 'students',
-        }
-      );
+          data: {
+            ...prev.data,
+            contracts: prev.data.contracts.map((c) =>
+              c.id === contractId
+                ? { ...c, endDate: addMonthsClamped(c.endDate, additionalMonths), status: 'active' as const }
+                : c
+            ),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Gia hạn hợp đồng nội trú',
+                message: `Hợp đồng ${contract.contractCode} đã được gia hạn thêm ${additionalMonths} tháng.`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'students' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -1704,51 +2065,78 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `Thời hạn mới đến ngày ${newEndDate.split('-').reverse().join('/')}.`,
       });
     },
-    [addToast, data.contracts, pushNotification]
+    [addToast]
   );
 
   const terminateContract = useCallback(
     (contractId: string, note?: string) => {
-      const contract = data.contracts.find((c) => c.id === contractId);
-      if (!contract) return;
-      const student = data.students.find((s) => s.id === contract.studentId);
-      const room = data.rooms.find((r) => r.id === contract.roomId);
+      const current = dataRef.current;
+      const contract = current.contracts.find((c) => c.id === contractId);
+      if (!contract || contract.status === 'terminated') return;
+      const student = current.students.find((s) => s.id === contract.studentId);
+      const room = current.rooms.find((r) => r.id === contract.roomId);
 
-      pushNotification(
-        (prev) => {
-          const nextContracts = prev.contracts.map((c) =>
-            c.id === contractId
-              ? {
-                  ...c,
-                  status: 'terminated' as const,
-                  terminationNote:
-                    note?.trim() || 'Thanh lý hợp đồng và bàn giao tài sản phòng đầy đủ.',
-                }
-              : c
-          );
+      const applyTerminate = (prevData: MockDataBundle): MockDataBundle | null => {
+        const existing = prevData.contracts.find((c) => c.id === contractId);
+        if (!existing || existing.status === 'terminated') return null;
+        const nextContracts = prevData.contracts.map((c) =>
+          c.id === contractId
+            ? {
+                ...c,
+                status: 'terminated' as const,
+                terminationNote:
+                  note?.trim() || 'Thanh lý hợp đồng và bàn giao tài sản phòng đầy đủ.',
+              }
+            : c
+        );
 
-          const nextStudents = prev.students.map((s) => {
-            if (s.id !== contract.studentId) return s;
-            if (s.roomId === contract.roomId) {
-              return { ...s, roomId: null, status: 'checked_out' as const };
-            }
-            return s;
-          });
+        const stillHasActiveContract = nextContracts.some(
+          (c) => c.studentId === existing.studentId && c.status !== 'terminated'
+        );
 
-          return {
-            ...prev,
-            contracts: nextContracts,
-            students: nextStudents,
-            rooms: syncRoomsWithStudents(prev.rooms, nextStudents),
-          };
-        },
-        {
-          title: 'Thanh lý hợp đồng KTX',
-          message: `Hợp đồng ${contract.contractCode} (${student?.fullName ?? 'Sinh viên'}) đã thanh lý. Giường phòng ${room?.code ?? ''} đã được giải phóng.`,
-          type: 'warning',
-          targetPage: 'students',
-        }
-      );
+        const nextStudents = prevData.students.map((s) => {
+          if (s.id !== existing.studentId) return s;
+          if (!stillHasActiveContract && s.roomId === existing.roomId) {
+            return { ...s, roomId: null, status: 'checked_out' as const };
+          }
+          return s;
+        });
+
+        return {
+          ...prevData,
+          contracts: nextContracts,
+          students: nextStudents,
+          rooms: syncRoomsWithStudents(prevData.rooms, nextStudents),
+        };
+      };
+
+      const terminatedSnapshot = applyTerminate(current);
+      if (terminatedSnapshot) {
+        dataRef.current = terminatedSnapshot;
+      }
+
+      setPersisted((prev) => {
+        const applied = applyTerminate(prev.data);
+        if (!applied) return prev;
+        return {
+          ...prev,
+          data: {
+            ...applied,
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Thanh lý hợp đồng KTX',
+                message: `Hợp đồng ${contract.contractCode} (${student?.fullName ?? 'Sinh viên'}) đã thanh lý. Giường phòng ${room?.code ?? ''} đã được giải phóng.`,
+                type: 'warning' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'students' as const,
+              },
+              ...applied.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'info',
@@ -1756,16 +2144,34 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `Đã trả giường tại phòng ${room?.code ?? ''} và cập nhật trạng thái sinh viên.`,
       });
     },
-    [addToast, data.contracts, data.rooms, data.students, pushNotification]
+    [addToast]
   );
 
   // Utilities & Billing
   const saveUtilityReading = useCallback(
     (reading: Omit<UtilityReading, 'id' | 'recordedAt' | 'billed'>): UtilityReading => {
-      const existing = data.utilityReadings.find(
+      const current = dataRef.current;
+      const existing = current.utilityReadings.find(
         (r) => r.roomId === reading.roomId && r.month === reading.month
       );
-      const room = data.rooms.find((r) => r.id === reading.roomId);
+      const room = current.rooms.find((r) => r.id === reading.roomId);
+
+      const check = validateUtilityReadingInput(reading, current.rooms, existing);
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể lưu chỉ số điện nước',
+          message: check.error,
+        });
+        return (
+          existing ?? {
+            ...reading,
+            id: '',
+            recordedAt: new Date().toISOString(),
+            billed: false,
+          }
+        );
+      }
 
       const saved: UtilityReading = existing
         ? {
@@ -1780,13 +2186,30 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             billed: false,
           };
 
-      pushNotification((prev) => {
-        const existsInPrev = prev.utilityReadings.some((r) => r.id === saved.id);
+      dataRef.current = {
+        ...current,
+        utilityReadings: existing
+          ? current.utilityReadings.map((r) => (r.id === saved.id ? saved : r))
+          : [saved, ...current.utilityReadings],
+      };
+
+      setPersisted((prev) => {
+        const prevExisting = prev.data.utilityReadings.find(
+          (r) => r.roomId === reading.roomId && r.month === reading.month
+        );
+        if (!validateUtilityReadingInput(reading, prev.data.rooms, prevExisting).ok) {
+          return prev;
+        }
         return {
           ...prev,
-          utilityReadings: existsInPrev
-            ? prev.utilityReadings.map((r) => (r.id === saved.id ? saved : r))
-            : [saved, ...prev.utilityReadings],
+          data: {
+            ...prev.data,
+            utilityReadings: prevExisting
+              ? prev.data.utilityReadings.map((r) =>
+                  r.id === prevExisting.id ? { ...saved, id: prevExisting.id } : r
+                )
+              : [saved, ...prev.data.utilityReadings],
+          },
         };
       });
 
@@ -1797,7 +2220,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return saved;
     },
-    [addToast, data.rooms, data.utilityReadings, pushNotification]
+    [addToast]
   );
 
   const buildInvoiceForReading = useCallback(
@@ -1805,37 +2228,31 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       reading: UtilityReading,
       roomsList: Room[],
       studentsList: Student[],
-      existingCount: number
-    ): Invoice => {
+      existingInvoices: Invoice[]
+    ): Invoice | null => {
       const room = roomsList.find((r) => r.id === reading.roomId);
       const repStudent = studentsList.find(
         (s) => s.roomId === reading.roomId && s.status !== 'checked_out'
       );
-
-      const electricityUsage = Math.max(0, reading.currElectricity - reading.prevElectricity);
-      const electricityFee = electricityUsage * reading.electricityRate;
-      const waterUsage = Math.max(0, reading.currWater - reading.prevWater);
-      const waterFee = waterUsage * reading.waterRate;
-      const roomFee = room ? room.pricePerMonth : 0;
-      const serviceFee = reading.serviceFee;
-      const totalAmount = roomFee + electricityFee + waterFee + serviceFee;
+      const calc = calculateInvoiceBreakdown(reading, room ? room.pricePerMonth : 0);
+      if (!calc.ok) return null;
 
       const monthCompact = reading.month.replace('-', '');
       const roomCode = room?.code ?? 'KTX';
+      const codePrefix = `HD${monthCompact}-${roomCode}-`;
 
       return {
         id: generateId('inv'),
-        invoiceCode: `HD${monthCompact}-${roomCode}-${String(existingCount + 1).padStart(2, '0')}`,
+        invoiceCode: generateUniqueCode(
+          codePrefix,
+          existingInvoices.map((inv) => inv.invoiceCode),
+          2,
+          1
+        ),
         roomId: reading.roomId,
         studentId: repStudent?.id,
         month: reading.month,
-        roomFee,
-        electricityUsage,
-        electricityFee,
-        waterUsage,
-        waterFee,
-        serviceFee,
-        totalAmount,
+        ...calc.breakdown,
         dueDate: getDueDateForMonth(reading.month),
         status: 'unpaid',
       };
@@ -1845,9 +2262,13 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const generateInvoiceFromReading = useCallback(
     (readingId: string): Invoice | null => {
-      const reading = data.utilityReadings.find((r) => r.id === readingId);
+      const current = dataRef.current;
+      const reading = current.utilityReadings.find((r) => r.id === readingId);
       if (!reading) return null;
-      if (reading.billed) {
+      if (
+        reading.billed ||
+        hasDuplicateInvoiceForRoomMonth(current.invoices, reading.roomId, reading.month)
+      ) {
         addToast({
           type: 'warning',
           title: 'Chỉ số đã được lập hóa đơn',
@@ -1856,39 +2277,77 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
-      const room = data.rooms.find((r) => r.id === reading.roomId);
+      const room = current.rooms.find((r) => r.id === reading.roomId);
       const createdInvoice = buildInvoiceForReading(
         reading,
-        data.rooms,
-        data.students,
-        data.invoices.length
+        current.rooms,
+        current.students,
+        current.invoices
       );
+      if (!createdInvoice) {
+        addToast({
+          type: 'error',
+          title: 'Không thể lập hóa đơn',
+          message: 'Chỉ số điện nước hoặc đơn giá không hợp lệ.',
+        });
+        return null;
+      }
+
       const historyMonth = toHistoryMonthLabel(reading.month);
+      dataRef.current = {
+        ...current,
+        utilityReadings: current.utilityReadings.map((r) =>
+          r.id === readingId ? { ...r, billed: true } : r
+        ),
+        invoices: [createdInvoice, ...current.invoices],
+      };
 
-      pushNotification(
-        (prev) => {
-          const nextRevenueHistory = prev.revenueHistory.map((pt) =>
-            pt.month === historyMonth
-              ? { ...pt, unpaid: pt.unpaid + createdInvoice.totalAmount }
-              : pt
-          );
+      setPersisted((prev) => {
+        const prevReading = prev.data.utilityReadings.find((r) => r.id === readingId);
+        if (
+          !prevReading ||
+          prevReading.billed ||
+          hasDuplicateInvoiceForRoomMonth(
+            prev.data.invoices,
+            prevReading.roomId,
+            prevReading.month
+          )
+        ) {
+          return prev;
+        }
+        const nextRevenueHistory = prev.data.revenueHistory.map((pt) =>
+          pt.month === historyMonth
+            ? {
+                ...pt,
+                unpaid: safeFiniteNumber(pt.unpaid, 0) + createdInvoice.totalAmount,
+              }
+            : pt
+        );
 
-          return {
-            ...prev,
-            utilityReadings: prev.utilityReadings.map((r) =>
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            utilityReadings: prev.data.utilityReadings.map((r) =>
               r.id === readingId ? { ...r, billed: true } : r
             ),
-            invoices: [createdInvoice, ...prev.invoices],
+            invoices: [createdInvoice, ...prev.data.invoices],
             revenueHistory: nextRevenueHistory,
-          };
-        },
-        {
-          title: 'Phát hành hóa đơn mới',
-          message: `Hóa đơn ${createdInvoice.invoiceCode} cho phòng ${room?.code ?? ''} đã được phát hành.`,
-          type: 'info',
-          targetPage: 'billing',
-        }
-      );
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Phát hành hóa đơn mới',
+                message: `Hóa đơn ${createdInvoice.invoiceCode} cho phòng ${room?.code ?? ''} đã được phát hành.`,
+                type: 'info' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'billing' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -1897,24 +2356,20 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return createdInvoice;
     },
-    [
-      addToast,
-      buildInvoiceForReading,
-      data.invoices.length,
-      data.rooms,
-      data.students,
-      data.utilityReadings,
-      pushNotification,
-    ]
+    [addToast, buildInvoiceForReading]
   );
 
   const generateAllInvoicesForMonth = useCallback(
     (month: string): number => {
-      const pendingReadings = data.utilityReadings.filter(
-        (r) => r.month === month && !r.billed
+      const current = dataRef.current;
+      const eligibleReadings = current.utilityReadings.filter(
+        (r) =>
+          r.month === month &&
+          !r.billed &&
+          !hasDuplicateInvoiceForRoomMonth(current.invoices, r.roomId, r.month)
       );
 
-      if (pendingReadings.length === 0) {
+      if (eligibleReadings.length === 0) {
         addToast({
           type: 'info',
           title: 'Không có phòng cần lập hóa đơn',
@@ -1924,93 +2379,165 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const historyMonth = toHistoryMonthLabel(month);
-      let createdCount = 0;
+      const runningInvoices = [...current.invoices];
+      const newInvoices: Invoice[] = [];
+      const billedIds = new Set<string>();
 
-      pushNotification(
-        (prev) => {
-          const targetReadings = prev.utilityReadings.filter(
-            (r) => r.month === month && !r.billed
-          );
-          const newInvoices: Invoice[] = targetReadings.map((reading, idx) =>
-            buildInvoiceForReading(
-              reading,
-              prev.rooms,
-              prev.students,
-              prev.invoices.length + idx
-            )
-          );
-          createdCount = newInvoices.length;
-          const addedUnpaid = newInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0);
-          const billedIds = new Set(targetReadings.map((r) => r.id));
-
-          return {
-            ...prev,
-            utilityReadings: prev.utilityReadings.map((r) =>
-              billedIds.has(r.id) ? { ...r, billed: true } : r
-            ),
-            invoices: [...newInvoices, ...prev.invoices],
-            revenueHistory: prev.revenueHistory.map((pt) =>
-              pt.month === historyMonth ? { ...pt, unpaid: pt.unpaid + addedUnpaid } : pt
-            ),
-          };
-        },
-        {
-          title: `Lập hóa đơn hàng loạt kỳ ${month}`,
-          message: `Hệ thống đã tự động phát hành ${pendingReadings.length} hóa đơn tiền phòng & điện nước.`,
-          type: 'success',
-          targetPage: 'billing',
+      for (const reading of eligibleReadings) {
+        if (hasDuplicateInvoiceForRoomMonth(runningInvoices, reading.roomId, reading.month)) {
+          continue;
         }
-      );
+        const invoice = buildInvoiceForReading(
+          reading,
+          current.rooms,
+          current.students,
+          runningInvoices
+        );
+        if (!invoice) continue;
+        runningInvoices.push(invoice);
+        newInvoices.push(invoice);
+        billedIds.add(reading.id);
+      }
 
-      const finalCount = createdCount || pendingReadings.length;
+      if (newInvoices.length === 0) {
+        addToast({
+          type: 'warning',
+          title: 'Không có hóa đơn hợp lệ được tạo',
+          message: `Vui lòng kiểm tra chỉ số điện nước kỳ ${month}.`,
+        });
+        return 0;
+      }
+
+      const addedUnpaid = newInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0);
+      dataRef.current = {
+        ...current,
+        utilityReadings: current.utilityReadings.map((r) =>
+          billedIds.has(r.id) ? { ...r, billed: true } : r
+        ),
+        invoices: [...newInvoices, ...current.invoices],
+      };
+
+      setPersisted((prev) => {
+        const filteredNew = newInvoices.filter(
+          (inv) =>
+            !hasDuplicateInvoiceForRoomMonth(prev.data.invoices, inv.roomId, inv.month)
+        );
+        if (filteredNew.length === 0) return prev;
+        const confirmedIds = new Set(
+          prev.data.utilityReadings
+            .filter((r) => billedIds.has(r.id) && !r.billed)
+            .map((r) => r.id)
+        );
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            utilityReadings: prev.data.utilityReadings.map((r) =>
+              confirmedIds.has(r.id) ? { ...r, billed: true } : r
+            ),
+            invoices: [...filteredNew, ...prev.data.invoices],
+            revenueHistory: prev.data.revenueHistory.map((pt) =>
+              pt.month === historyMonth
+                ? { ...pt, unpaid: safeFiniteNumber(pt.unpaid, 0) + addedUnpaid }
+                : pt
+            ),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: `Lập hóa đơn hàng loạt kỳ ${month}`,
+                message: `Hệ thống đã tự động phát hành ${filteredNew.length} hóa đơn tiền phòng & điện nước.`,
+                type: 'success' as const,
+                createdAt: new Date().toISOString(),
+                read: false,
+                targetPage: 'billing' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
+
       addToast({
         type: 'success',
-        title: `Đã lập ${finalCount} hóa đơn mới`,
+        title: `Đã lập ${newInvoices.length} hóa đơn mới`,
         message: `Toàn bộ chỉ số kỳ ${month} đã chuyển thành hóa đơn công nợ.`,
       });
-      return finalCount;
+      return newInvoices.length;
     },
-    [addToast, buildInvoiceForReading, data.utilityReadings, pushNotification]
+    [addToast, buildInvoiceForReading]
   );
 
   const markInvoicePaid = useCallback(
     (invoiceId: string, method: 'Chuyển khoản QR' | 'Tiền mặt' = 'Chuyển khoản QR') => {
-      const target = data.invoices.find((inv) => inv.id === invoiceId);
-      if (!target || target.status === 'paid') return;
-
-      const room = data.rooms.find((r) => r.id === target.roomId);
-      const historyMonth = toHistoryMonthLabel(target.month);
-
-      pushNotification(
-        (prev) => ({
-          ...prev,
-          invoices: prev.invoices.map((inv) =>
-            inv.id === invoiceId
-              ? {
-                  ...inv,
-                  status: 'paid' as const,
-                  paidAt: new Date().toISOString(),
-                  paymentMethod: method,
-                }
-              : inv
-          ),
-          revenueHistory: prev.revenueHistory.map((pt) =>
-            pt.month === historyMonth
-              ? {
-                  ...pt,
-                  revenue: pt.revenue + target.totalAmount,
-                  unpaid: Math.max(0, pt.unpaid - target.totalAmount),
-                }
-              : pt
-          ),
-        }),
-        {
-          title: 'Xác nhận thanh toán hóa đơn',
-          message: `Hóa đơn ${target.invoiceCode} (Phòng ${room?.code ?? ''}) đã thanh toán qua ${method}.`,
-          type: 'success',
-          targetPage: 'billing',
+      const current = dataRef.current;
+      const target = current.invoices.find((inv) => inv.id === invoiceId);
+      const check = canMarkInvoicePaid(target);
+      if (!check.ok || !target) {
+        if (target?.status === 'paid') {
+          addToast({
+            type: 'info',
+            title: 'Hóa đơn đã thanh toán',
+            message: `Hóa đơn ${target.invoiceCode} đã được gạch nợ trước đó.`,
+          });
         }
-      );
+        return;
+      }
+
+      const room = current.rooms.find((r) => r.id === target.roomId);
+      const historyMonth = toHistoryMonthLabel(target.month);
+      const paidAt = new Date().toISOString();
+
+      dataRef.current = {
+        ...current,
+        invoices: current.invoices.map((inv) =>
+          inv.id === invoiceId
+            ? { ...inv, status: 'paid' as const, paidAt, paymentMethod: method }
+            : inv
+        ),
+      };
+
+      setPersisted((prev) => {
+        const existing = prev.data.invoices.find((inv) => inv.id === invoiceId);
+        if (!canMarkInvoicePaid(existing).ok || !existing) return prev;
+        const safeAmt = Math.max(0, safeFiniteNumber(existing.totalAmount, 0));
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            invoices: prev.data.invoices.map((inv) =>
+              inv.id === invoiceId
+                ? {
+                    ...inv,
+                    status: 'paid' as const,
+                    paidAt,
+                    paymentMethod: method,
+                  }
+                : inv
+            ),
+            revenueHistory: prev.data.revenueHistory.map((pt) =>
+              pt.month === historyMonth
+                ? {
+                    ...pt,
+                    revenue: safeFiniteNumber(pt.revenue, 0) + safeAmt,
+                    unpaid: Math.max(0, safeFiniteNumber(pt.unpaid, 0) - safeAmt),
+                  }
+                : pt
+            ),
+            notifications: [
+              {
+                id: generateId('noti'),
+                title: 'Xác nhận thanh toán hóa đơn',
+                message: `Hóa đơn ${existing.invoiceCode} (Phòng ${room?.code ?? ''}) đã thanh toán qua ${method}.`,
+                type: 'success' as const,
+                createdAt: paidAt,
+                read: false,
+                targetPage: 'billing' as const,
+              },
+              ...prev.data.notifications,
+            ].slice(0, 30),
+          },
+        };
+      });
 
       addToast({
         type: 'success',
@@ -2018,7 +2545,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `Hóa đơn ${target.invoiceCode} đã được gạch nợ (${method}).`,
       });
     },
-    [addToast, data.invoices, data.rooms, pushNotification]
+    [addToast]
   );
 
   // Operations: Maintenance, Violations, Announcements
@@ -2027,17 +2554,38 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       req: Omit<MaintenanceRequest, 'id' | 'code' | 'status' | 'createdAt' | 'updatedAt'>
     ): MaintenanceRequest => {
       const nowIso = new Date().toISOString();
+      const current = dataRef.current;
+      const trimmedTitle = req.title.trim();
+      const room = current.rooms.find((r) => r.id === req.roomId);
+      const code = generateUniqueCode(
+        `SC-${new Date().getFullYear()}-`,
+        current.maintenanceRequests.map((m) => m.code),
+        3,
+        1
+      );
       const created: MaintenanceRequest = {
         ...req,
-        id: generateId('mt'),
-        code: `SC-${new Date().getFullYear()}-${String(
-          data.maintenanceRequests.length + 1
-        ).padStart(3, '0')}`,
+        title: trimmedTitle,
+        description: req.description.trim(),
+        id: trimmedTitle && room && req.studentId ? generateId('mt') : '',
+        code,
         status: 'pending',
         createdAt: nowIso,
         updatedAt: nowIso,
       };
-      const room = data.rooms.find((r) => r.id === req.roomId);
+      if (!created.id) {
+        addToast({
+          type: 'error',
+          title: 'Không thể gửi yêu cầu sửa chữa',
+          message: 'Vui lòng nhập đầy đủ tiêu đề và chọn phòng hợp lệ.',
+        });
+        return created;
+      }
+
+      dataRef.current = {
+        ...current,
+        maintenanceRequests: [created, ...current.maintenanceRequests],
+      };
 
       pushNotification(
         (prev) => ({
@@ -2059,7 +2607,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, data.maintenanceRequests.length, data.rooms, pushNotification]
+    [addToast, pushNotification]
   );
 
   const updateMaintenanceRequest = useCallback(
@@ -2069,7 +2617,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Pick<MaintenanceRequest, 'status' | 'assignee' | 'resolutionNote' | 'priority'>
       >
     ) => {
-      const target = data.maintenanceRequests.find((m) => m.id === id);
+      const target = dataRef.current.maintenanceRequests.find((m) => m.id === id);
       if (!target) return;
 
       pushNotification(
@@ -2097,13 +2645,33 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: 'Tiến độ xử lý sự cố đã được lưu.',
       });
     },
-    [addToast, data.maintenanceRequests, pushNotification]
+    [addToast, pushNotification]
   );
 
   const addViolation = useCallback(
     (v: Omit<Violation, 'id'>): Violation => {
-      const created: Violation = { ...v, id: generateId('vio') };
-      const student = data.students.find((s) => s.id === v.studentId);
+      const current = dataRef.current;
+      const check = validateViolationInput(v, current.students, current.rooms);
+      const created: Violation = {
+        ...v,
+        type: v.type.trim(),
+        description: v.description.trim(),
+        id: check.ok ? generateId('vio') : '',
+      };
+      if (!check.ok) {
+        addToast({
+          type: 'error',
+          title: 'Không thể lập biên bản vi phạm',
+          message: check.error,
+        });
+        return created;
+      }
+
+      const student = current.students.find((s) => s.id === v.studentId);
+      dataRef.current = {
+        ...current,
+        violations: [created, ...current.violations],
+      };
 
       pushNotification(
         (prev) => ({
@@ -2125,12 +2693,12 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, data.students, pushNotification]
+    [addToast, pushNotification]
   );
 
   const toggleViolationResolved = useCallback(
     (id: string) => {
-      const target = data.violations.find((v) => v.id === id);
+      const target = dataRef.current.violations.find((v) => v.id === id);
       if (!target) return;
 
       pushNotification((prev) => ({
@@ -2146,16 +2714,28 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: target.type,
       });
     },
-    [addToast, data.violations, pushNotification]
+    [addToast, pushNotification]
   );
 
   const addAnnouncement = useCallback(
     (a: Omit<Announcement, 'id' | 'createdAt'>): Announcement => {
+      const trimmedTitle = a.title.trim();
+      const trimmedContent = a.content.trim();
       const created: Announcement = {
         ...a,
-        id: generateId('ann'),
+        title: trimmedTitle,
+        content: trimmedContent,
+        id: trimmedTitle && trimmedContent ? generateId('ann') : '',
         createdAt: new Date().toISOString(),
       };
+      if (!created.id) {
+        addToast({
+          type: 'error',
+          title: 'Không thể đăng thông báo',
+          message: 'Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo.',
+        });
+        return created;
+      }
       pushNotification(
         (prev) => ({
           ...prev,
@@ -2180,6 +2760,20 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateAnnouncement = useCallback(
     (id: string, updates: Partial<Announcement>) => {
+      if (updates.title !== undefined && !updates.title.trim()) {
+        addToast({
+          type: 'error',
+          title: 'Tiêu đề không được để trống',
+        });
+        return;
+      }
+      if (updates.content !== undefined && !updates.content.trim()) {
+        addToast({
+          type: 'error',
+          title: 'Nội dung không được để trống',
+        });
+        return;
+      }
       pushNotification((prev) => ({
         ...prev,
         announcements: prev.announcements.map((a) =>
@@ -2222,15 +2816,24 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         now.getMinutes()
       ).padStart(2, '0')}`;
       const onTime = now.getHours() < 23;
+      const valid = Boolean(studentId.trim() && roomId.trim());
       const entry: GateCheckIn = {
-        id: generateId('gc'),
+        id: valid ? generateId('gc') : '',
         studentId,
         roomId,
         direction,
         timestamp,
-        gateName,
+        gateName: gateName.trim() || 'Cổng chính Tòa A1 · QR/NFC',
         onTime,
       };
+      if (!valid) {
+        addToast({
+          type: 'error',
+          title: 'Không thể điểm danh cổng',
+          message: 'Thiếu thông tin sinh viên hoặc phòng.',
+        });
+        return entry;
+      }
       setPersisted((prev) => ({
         ...prev,
         data: {
@@ -2244,7 +2847,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
           direction === 'in'
             ? 'Điểm danh vào cổng KTX thành công'
             : 'Đã ghi nhận rời cổng KTX',
-        message: `${gateName} · ${timestamp}${onTime ? ' · Đúng giờ nội quy' : ' · Sau 23:00'}`,
+        message: `${entry.gateName} · ${timestamp}${onTime ? ' · Đúng giờ nội quy' : ' · Sau 23:00'}`,
       });
       return entry;
     },
@@ -2253,20 +2856,43 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createPassRequest = useCallback(
     (req: Omit<PassRequest, 'id' | 'code' | 'status' | 'createdAt'>): PassRequest => {
+      const current = dataRef.current;
       const now = new Date();
       const createdAt = `${todayIsoDate()} ${String(now.getHours()).padStart(2, '0')}:${String(
         now.getMinutes()
       ).padStart(2, '0')}`;
-      const seq = String((data.passRequests?.length ?? 0) + 1).padStart(2, '0');
+      const yymm = `${String(now.getFullYear()).slice(-2)}${String(
+        now.getMonth() + 1
+      ).padStart(2, '0')}`;
+      const code = generateUniqueCode(
+        `GP-${yymm}-`,
+        (current.passRequests ?? []).map((p) => p.code),
+        2,
+        1
+      );
+      const valid = Boolean(req.studentId.trim() && req.roomId.trim() && req.reason.trim());
       const created: PassRequest = {
         ...req,
-        id: generateId('pr'),
-        code: `GP-2612-${seq}`,
+        reason: req.reason.trim(),
+        id: valid ? generateId('pr') : '',
+        code,
         status: 'pending',
         createdAt,
       };
-      const student = data.students.find((s) => s.id === req.studentId);
-      const room = data.rooms.find((r) => r.id === req.roomId);
+      if (!valid) {
+        addToast({
+          type: 'error',
+          title: 'Không thể tạo phiếu ra vào',
+          message: 'Vui lòng nhập đầy đủ lý do và thông tin phòng.',
+        });
+        return created;
+      }
+      const student = current.students.find((s) => s.id === req.studentId);
+      const room = current.rooms.find((r) => r.id === req.roomId);
+      dataRef.current = {
+        ...current,
+        passRequests: [created, ...(current.passRequests ?? [])],
+      };
       pushNotification(
         (prev) => ({
           ...prev,
@@ -2277,7 +2903,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             req.type === 'visitor'
               ? `Đơn đăng ký khách thăm mới (${room?.code ?? 'KTX'})`
               : `Đơn xin về muộn mới (${room?.code ?? 'KTX'})`,
-          message: `${student?.fullName ?? 'Sinh viên'} vừa gửi phiếu ${created.code} — ${req.reason}`,
+          message: `${student?.fullName ?? 'Sinh viên'} vừa gửi phiếu ${created.code} — ${created.reason}`,
           type: 'info',
           targetPage: 'operations',
         }
@@ -2292,12 +2918,23 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return created;
     },
-    [addToast, data.passRequests?.length, data.rooms, data.students, pushNotification]
+    [addToast, pushNotification]
   );
 
   const updatePassRequestStatus = useCallback(
     (id: string, status: PassRequestStatus, reviewNote?: string) => {
-      const existing = (data.passRequests ?? []).find((p) => p.id === id);
+      if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+        return;
+      }
+      const existing = (dataRef.current.passRequests ?? []).find((p) => p.id === id);
+      if (!existing) return;
+      const resolvedNote =
+        reviewNote?.trim() ||
+        (status === 'approved'
+          ? 'Đã duyệt bởi Ban Quản lý KTX. Xuất trình mã QR khi qua cổng.'
+          : 'Ban Quản lý không thể duyệt yêu cầu này.');
+      if (existing.status === status && existing.reviewNote === resolvedNote) return;
+
       pushNotification(
         (prev) => ({
           ...prev,
@@ -2306,102 +2943,139 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ? {
                   ...p,
                   status,
-                  reviewNote:
-                    reviewNote?.trim() ||
-                    (status === 'approved'
-                      ? 'Đã duyệt bởi Ban Quản lý KTX. Xuất trình mã QR khi qua cổng.'
-                      : 'Ban Quản lý không thể duyệt yêu cầu này.'),
+                  reviewNote: resolvedNote,
                 }
               : p
           ),
         }),
-        existing
-          ? {
-              title:
-                status === 'approved'
-                  ? `Phiếu ${existing.code} đã được duyệt`
-                  : `Phiếu ${existing.code} bị từ chối`,
-              message:
-                reviewNote?.trim() ||
-                (status === 'approved'
-                  ? 'Bạn có thể xuất trình mã QR phiếu tại cổng bảo vệ.'
-                  : 'Vui lòng liên hệ Ban Quản lý để biết thêm chi tiết.'),
-              type: status === 'approved' ? 'success' : 'warning',
-              targetPage: 'operations',
-            }
-          : undefined
+        {
+          title:
+            status === 'approved'
+              ? `Phiếu ${existing.code} đã được duyệt`
+              : `Phiếu ${existing.code} bị từ chối`,
+          message:
+            reviewNote?.trim() ||
+            (status === 'approved'
+              ? 'Bạn có thể xuất trình mã QR phiếu tại cổng bảo vệ.'
+              : 'Vui lòng liên hệ Ban Quản lý để biết thêm chi tiết.'),
+          type: status === 'approved' ? 'success' : 'warning',
+          targetPage: 'operations',
+        }
       );
       addToast({
         type: status === 'approved' ? 'success' : 'warning',
         title: status === 'approved' ? 'Đã duyệt phiếu ra vào' : 'Đã từ chối phiếu',
-        message: existing ? `Mã phiếu ${existing.code}` : undefined,
+        message: `Mã phiếu ${existing.code}`,
       });
     },
-    [addToast, data.passRequests, pushNotification]
+    [addToast, pushNotification]
   );
 
   // Student Campus IoT, Facility Bookings, Exchange Market, Room Notes & Room IoT State (Synced to Supabase!)
   const toggleLaundryMachine = useCallback(
     (machineId: string, studentId?: string, roomCode?: string): LaundryMachine | null => {
-      const target = (data.laundryMachines ?? []).find((m) => m.id === machineId);
-      if (!target || target.status === 'running') return null;
-
-      let updated: LaundryMachine;
-      if (target.status === 'free') {
-        updated = {
-          ...target,
-          status: 'booked_by_me',
-          remainingMin: 45,
-          mode: `Đặt bởi ${roomCode ?? 'A1-101'}`,
-          bookedByStudentId: studentId,
-        };
-      } else {
-        updated = {
-          ...target,
-          status: 'free',
-          remainingMin: 0,
-          mode: undefined,
-          bookedByStudentId: undefined,
-        };
+      const current = dataRef.current;
+      const target = (current.laundryMachines ?? []).find((m) => m.id === machineId);
+      const check = canToggleLaundryMachine(target, studentId);
+      if (!check.ok || !target) {
+        if (target && target.status !== 'running') {
+          addToast({
+            type: 'warning',
+            title: 'Không thể thao tác máy giặt',
+            message: check.error,
+          });
+        }
+        return null;
       }
 
-      setPersisted((prev) => ({
-        ...prev,
-        data: {
-          ...prev.data,
-          laundryMachines: (prev.data.laundryMachines ?? []).map((m) =>
-            m.id === machineId ? updated : m
-          ),
-        },
-      }));
+      const updated: LaundryMachine =
+        target.status === 'free'
+          ? {
+              ...target,
+              status: 'booked_by_me',
+              remainingMin: 45,
+              mode: `Đặt bởi ${roomCode ?? 'A1-101'}`,
+              bookedByStudentId: studentId,
+            }
+          : {
+              ...target,
+              status: 'free',
+              remainingMin: 0,
+              mode: undefined,
+              bookedByStudentId: undefined,
+            };
+
+      dataRef.current = {
+        ...current,
+        laundryMachines: (current.laundryMachines ?? []).map((m) =>
+          m.id === machineId ? updated : m
+        ),
+      };
+
+      setPersisted((prev) => {
+        const prevTarget = (prev.data.laundryMachines ?? []).find((m) => m.id === machineId);
+        if (!canToggleLaundryMachine(prevTarget, studentId).ok) return prev;
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            laundryMachines: (prev.data.laundryMachines ?? []).map((m) =>
+              m.id === machineId ? updated : m
+            ),
+          },
+        };
+      });
       return updated;
     },
-    [data.laundryMachines]
+    [addToast]
   );
 
   const toggleFacilityBooking = useCallback(
     (slotId: string, studentId?: string): FacilityBooking | null => {
-      const target = (data.facilityBookings ?? []).find((s) => s.id === slotId);
-      if (!target) return null;
+      const current = dataRef.current;
+      const target = (current.facilityBookings ?? []).find((s) => s.id === slotId);
+      const check = canToggleFacilityBooking(target, studentId);
+      if (!check.ok || !target) {
+        if (target) {
+          addToast({
+            type: 'warning',
+            title: 'Không thể đặt / hủy chỗ',
+            message: check.error,
+          });
+        }
+        return null;
+      }
       const willBook = !target.booked;
       const updated: FacilityBooking = {
         ...target,
         booked: willBook,
-        slotsLeft: willBook ? Math.max(0, target.slotsLeft - 1) : target.slotsLeft + 1,
+        slotsLeft: willBook
+          ? Math.max(0, safeFiniteNumber(target.slotsLeft, 0) - 1)
+          : Math.max(0, safeFiniteNumber(target.slotsLeft, 0)) + 1,
         bookedByStudentId: willBook ? studentId : undefined,
       };
-      setPersisted((prev) => ({
-        ...prev,
-        data: {
-          ...prev.data,
-          facilityBookings: (prev.data.facilityBookings ?? []).map((s) =>
-            s.id === slotId ? updated : s
-          ),
-        },
-      }));
+      dataRef.current = {
+        ...current,
+        facilityBookings: (current.facilityBookings ?? []).map((s) =>
+          s.id === slotId ? updated : s
+        ),
+      };
+      setPersisted((prev) => {
+        const prevTarget = (prev.data.facilityBookings ?? []).find((s) => s.id === slotId);
+        if (!canToggleFacilityBooking(prevTarget, studentId).ok) return prev;
+        return {
+          ...prev,
+          data: {
+            ...prev.data,
+            facilityBookings: (prev.data.facilityBookings ?? []).map((s) =>
+              s.id === slotId ? updated : s
+            ),
+          },
+        };
+      });
       return updated;
     },
-    [data.facilityBookings]
+    [addToast]
   );
 
   const toggleMarketPostLike = useCallback((postId: string) => {
@@ -2409,24 +3083,44 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...prev,
       data: {
         ...prev.data,
-        marketPosts: (prev.data.marketPosts ?? []).map((p) =>
-          p.id === postId
-            ? { ...p, liked: !p.liked, likes: p.liked ? Math.max(0, p.likes - 1) : p.likes + 1 }
-            : p
-        ),
+        marketPosts: (prev.data.marketPosts ?? []).map((p) => {
+          if (p.id !== postId) return p;
+          const baseLikes = Math.max(0, Math.trunc(safeFiniteNumber(p.likes, 0)));
+          return {
+            ...p,
+            liked: !p.liked,
+            likes: p.liked ? Math.max(0, baseLikes - 1) : baseLikes + 1,
+          };
+        }),
       },
     }));
   }, []);
 
   const createMarketPost = useCallback(
     (post: Omit<MarketPost, 'id' | 'likes' | 'liked' | 'createdAt'>): MarketPost => {
+      const trimmedTitle = post.title.trim();
+      const safePrice =
+        post.category === 'Tặng miễn phí'
+          ? 0
+          : Math.max(0, Math.round(safeFiniteNumber(post.price, 0)));
       const created: MarketPost = {
         ...post,
-        id: generateId('mk'),
+        title: trimmedTitle,
+        price: safePrice,
+        condition: post.condition.trim() || 'Còn mới',
+        id: trimmedTitle ? generateId('mk') : '',
         likes: 1,
         liked: true,
         createdAt: 'Vừa xong',
       };
+      if (!created.id) {
+        addToast({
+          type: 'error',
+          title: 'Không thể đăng tin',
+          message: 'Tiêu đề bài đăng không được để trống.',
+        });
+        return created;
+      }
       setPersisted((prev) => ({
         ...prev,
         data: {
@@ -2436,37 +3130,46 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }));
       return created;
     },
+    [addToast]
+  );
+
+  const addRoomNote = useCallback(
+    (roomId: string, author: string, text: string): RoomNote => {
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+      const trimmedText = text.trim().slice(0, 1000);
+      const created: RoomNote = {
+        id: roomId.trim() && trimmedText ? generateId('rn') : '',
+        roomId,
+        author: author.trim() || 'Sinh viên',
+        text: trimmedText,
+        time,
+        createdAt: todayIsoDate(),
+      };
+      if (!created.id) return created;
+      setPersisted((prev) => ({
+        ...prev,
+        data: {
+          ...prev.data,
+          roomNotes: [created, ...(prev.data.roomNotes ?? [])],
+        },
+      }));
+      return created;
+    },
     []
   );
 
-  const addRoomNote = useCallback((roomId: string, author: string, text: string): RoomNote => {
-    const now = new Date();
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const created: RoomNote = {
-      id: generateId('rn'),
-      roomId,
-      author,
-      text: text.trim(),
-      time,
-      createdAt: todayIsoDate(),
-    };
-    setPersisted((prev) => ({
-      ...prev,
-      data: {
-        ...prev.data,
-        roomNotes: [created, ...(prev.data.roomNotes ?? [])],
-      },
-    }));
-    return created;
-  }, []);
-
   const updateRoomIotState = useCallback(
     (roomId: string, updates: Partial<Omit<RoomIotState, 'roomId' | 'updatedAt'>>) => {
+      if (!roomId.trim()) return;
+      const safeUpdates = clampRoomIotState(updates);
       setPersisted((prev) => {
         const list = prev.data.roomIotStates ?? [];
         const existing = list.find((s) => s.roomId === roomId);
         const nextRow: RoomIotState = existing
-          ? { ...existing, ...updates, updatedAt: todayIsoDate() }
+          ? { ...existing, ...safeUpdates, updatedAt: todayIsoDate() }
           : {
               roomId,
               acOn: true,
@@ -2475,7 +3178,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
               heaterOn: false,
               choreDoneToday: false,
               pomodoroSessions: 2,
-              ...updates,
+              ...safeUpdates,
               updatedAt: todayIsoDate(),
             };
         const nextList = existing
@@ -2525,6 +3228,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...INITIAL_MOCK_DATA,
       rooms: syncRoomsWithStudents(INITIAL_MOCK_DATA.rooms, INITIAL_MOCK_DATA.students),
     };
+    dataRef.current = freshData;
     setPersisted((prev) => ({
       ...prev,
       data: freshData,
@@ -2573,6 +3277,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
             skipNextSyncRef.current = true;
             lastSyncedDataRef.current = normalized;
+            dataRef.current = normalized;
             setPersisted((prev) => ({ ...prev, data: normalized }));
           }
           setLastSyncedAt(new Date().toISOString());
@@ -2647,6 +3352,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       skipNextSyncRef.current = true;
       lastSyncedDataRef.current = normalized;
+      dataRef.current = normalized;
       setPersisted((prev) => ({ ...prev, data: normalized }));
       setLastSyncedAt(new Date().toISOString());
       setDbStatus('connected');
@@ -2694,6 +3400,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await seedSupabaseDatabase(client, payload);
         if (useFreshDemo) {
           skipNextSyncRef.current = true;
+          dataRef.current = payload;
           setPersisted((prev) => ({ ...prev, data: payload }));
         }
         lastSyncedDataRef.current = payload;

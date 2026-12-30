@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -108,6 +108,13 @@ export const StudentRoomsExperience: React.FC<{
     updateRoomIotState(activeRoomId, { acOn: next });
   };
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
   const [buildingGenderFilter, setBuildingGenderFilter] = useState<string>('all');
 
   const capacity = myRoom?.capacity ?? 4;
@@ -129,7 +136,8 @@ export const StudentRoomsExperience: React.FC<{
       title: `Đã sao chép ${label}`,
       message: text,
     });
-    window.setTimeout(() => setCopiedKey(null), 1600);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1600);
   };
 
   return (

@@ -65,7 +65,7 @@ export const AuroraHeroStage: React.FC<{
       {/* Soft targeted text-readability scrim so typography pops without muddying aurora colors */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050c22]/60 via-[#071230]/28 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050c22]/60 via-[#071230]/[0.28] to-transparent"
       />
 
       {/* Ultra-subtle atmospheric dot-mesh texture */}

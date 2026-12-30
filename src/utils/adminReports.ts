@@ -12,6 +12,8 @@ import type {
   Violation,
 } from '../types';
 
+import { isValidIsoDate, safeFiniteNumber } from './dormValidation';
+
 export type ReportPeriodFilter =
   | '2026-12'
   | '2026-11'
@@ -24,7 +26,8 @@ const REFERENCE_TIME = new Date(`${REFERENCE_DATE_STR}T00:00:00`).getTime();
 
 export function matchesReportPeriod(monthOrDate: string, period: ReportPeriodFilter): boolean {
   if (period === 'all') return true;
-  const normalized = monthOrDate.slice(0, 7);
+  if (!monthOrDate || typeof monthOrDate !== 'string') return false;
+  const normalized = monthOrDate.trim().slice(0, 7);
   switch (period) {
     case '2026-12':
       return normalized === '2026-12';
@@ -55,8 +58,11 @@ export function getPeriodDisplayLabel(period: ReportPeriodFilter): string {
 }
 
 export function diffDaysFromRef(dateStr: string): number {
-  const ts = new Date(`${dateStr.slice(0, 10)}T00:00:00`).getTime();
-  if (Number.isNaN(ts)) return 0;
+  if (!dateStr || typeof dateStr !== 'string') return 0;
+  const isoPart = dateStr.trim().slice(0, 10);
+  if (!isValidIsoDate(isoPart)) return 0;
+  const ts = new Date(`${isoPart}T00:00:00`).getTime();
+  if (!Number.isFinite(ts)) return 0;
   return Math.round((ts - REFERENCE_TIME) / (1000 * 60 * 60 * 24));
 }
 
@@ -83,30 +89,37 @@ export function splitServiceFee(serviceFee: number): {
   internetFee: number;
   otherServiceFee: number;
 } {
-  if (serviceFee <= 0) {
+  const safeFee = safeFiniteNumber(serviceFee, 0);
+  if (safeFee <= 0) {
     return { parkingFee: 0, internetFee: 0, otherServiceFee: 0 };
   }
-  const parkingFee = Math.min(50000, Math.round(serviceFee * 0.42));
-  const internetFee = Math.min(50000, Math.round(serviceFee * 0.42));
-  const otherServiceFee = Math.max(0, serviceFee - parkingFee - internetFee);
+  const roundedFee = Math.round(safeFee);
+  const parkingFee = Math.min(50000, Math.round(roundedFee * 0.42));
+  const internetFee = Math.min(50000, Math.round(roundedFee * 0.42));
+  const otherServiceFee = Math.max(0, roundedFee - parkingFee - internetFee);
   return { parkingFee, internetFee, otherServiceFee };
 }
 
 export function aggregateInvoices(list: Invoice[]): RevenueBreakdown {
   return list.reduce<RevenueBreakdown>(
     (acc, inv) => {
-      const sv = splitServiceFee(inv.serviceFee);
-      acc.roomFee += inv.roomFee;
-      acc.electricityFee += inv.electricityFee;
-      acc.waterFee += inv.waterFee;
+      const safeServiceFee = Math.max(0, safeFiniteNumber(inv.serviceFee, 0));
+      const safeRoomFee = Math.max(0, safeFiniteNumber(inv.roomFee, 0));
+      const safeElecFee = Math.max(0, safeFiniteNumber(inv.electricityFee, 0));
+      const safeWaterFee = Math.max(0, safeFiniteNumber(inv.waterFee, 0));
+      const safeTotal = Math.max(0, safeFiniteNumber(inv.totalAmount, 0));
+      const sv = splitServiceFee(safeServiceFee);
+      acc.roomFee += safeRoomFee;
+      acc.electricityFee += safeElecFee;
+      acc.waterFee += safeWaterFee;
       acc.parkingFee += sv.parkingFee;
       acc.internetFee += sv.internetFee;
       acc.otherServiceFee += sv.otherServiceFee;
-      acc.totalDue += inv.totalAmount;
+      acc.totalDue += safeTotal;
       if (inv.status === 'paid') {
-        acc.collected += inv.totalAmount;
+        acc.collected += safeTotal;
       } else {
-        acc.outstanding += inv.totalAmount;
+        acc.outstanding += safeTotal;
       }
       return acc;
     },
@@ -176,7 +189,7 @@ export function buildOverdueDebtRows(
         buildingName: building?.name ?? '—',
         dueDate: inv.dueDate,
         daysOverdue,
-        amount: inv.totalAmount,
+        amount: Math.max(0, safeFiniteNumber(inv.totalAmount, 0)),
         status: inv.status,
         contactNames:
           roomStudents.length > 0
@@ -184,7 +197,9 @@ export function buildOverdueDebtRows(
             : 'Chưa gắn đại diện',
         contactPhones:
           roomStudents.length > 0
-            ? roomStudents.map((s) => `${s.fullName.split(' ').slice(-1)[0]}: ${s.phone}`).join(' · ')
+            ? roomStudents
+                .map((s) => `${(s.fullName ?? '').trim().split(/\s+/).slice(-1)[0] || 'SV'}: ${s.phone}`)
+                .join(' · ')
             : '—',
         occupantCount: roomStudents.length,
       };
@@ -225,7 +240,7 @@ export function buildResidencyDeclarationRows(
     .map((student) => {
       const studentContracts = contracts
         .filter((c) => c.studentId === student.id)
-        .sort((a, b) => b.endDate.localeCompare(a.endDate));
+        .sort((a, b) => (b.endDate ?? '').localeCompare(a.endDate ?? ''));
       const latestContract = studentContracts[0];
       const roomId = student.roomId ?? latestContract?.roomId ?? '';
       const room = roomMap.get(roomId);
@@ -297,7 +312,7 @@ export function buildResidentMovementRows(
     if (!st) return;
 
     const studentHistory = (contractsByStudent.get(c.studentId) ?? []).sort((a, b) =>
-      a.startDate.localeCompare(b.startDate)
+      (a.startDate ?? '').localeCompare(b.startDate ?? '')
     );
     const isRenewal = studentHistory.length > 1 && studentHistory[0].id !== c.id;
 
@@ -404,7 +419,7 @@ export function buildResidentMovementRows(
     }
   }
 
-  return events.sort((a, b) => b.date.localeCompare(a.date));
+  return events.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }
 
 export interface ExpiringContractRow {
@@ -501,8 +516,9 @@ export function buildAssetInventoryRows(
   rooms.forEach((room) => {
     const bName = buildingMap.get(room.buildingId)?.name ?? '—';
     const roomMaint = activeMaintByRoom.get(room.id) ?? [];
-    const hasAc = room.amenities.some((a) => a.toLowerCase().includes('điều hòa'));
-    const hasHeater = room.amenities.some((a) => a.toLowerCase().includes('nóng lạnh'));
+    const safeAmenities = Array.isArray(room.amenities) ? room.amenities : [];
+    const hasAc = safeAmenities.some((a) => a.toLowerCase().includes('điều hòa'));
+    const hasHeater = safeAmenities.some((a) => a.toLowerCase().includes('nóng lạnh'));
 
     const matchCondition = (
       cats: MaintenanceCategory[],
@@ -521,7 +537,8 @@ export function buildAssetInventoryRows(
       return { condition: defaultCondition, note: 'Đạt tiêu chuẩn sử dụng' };
     };
 
-    const bunkQty = Math.ceil(room.capacity / 2);
+    const safeCapacity = Math.max(0, Math.trunc(safeFiniteNumber(room.capacity, 0)));
+    const bunkQty = Math.ceil(safeCapacity / 2);
     const bedCond = matchCondition(['Nội thất']);
     rows.push({
       id: `ast-${room.id}-bed`,
@@ -548,7 +565,7 @@ export function buildAssetInventoryRows(
       floor: room.floor,
       assetName: 'Tủ sắt cá nhân có khóa',
       assetCategory: 'Nội thất',
-      quantity: room.capacity,
+      quantity: safeCapacity,
       unit: 'Chiếc',
       condition: isOldLocker ? 'Cần thanh lý' : 'Tốt',
       note: isOldLocker ? 'Sử dụng trên 6 năm, bản lề gỉ nhẹ — đề xuất thay đợt tới' : 'Đầy đủ chìa khóa bàn giao',
@@ -563,7 +580,7 @@ export function buildAssetInventoryRows(
       floor: room.floor,
       assetName: 'Bàn học & ghế sinh viên',
       assetCategory: 'Nội thất',
-      quantity: room.type === 4 ? room.capacity : Math.ceil(room.capacity / 2),
+      quantity: room.type === 4 ? safeCapacity : Math.ceil(safeCapacity / 2),
       unit: 'Bộ',
       condition: 'Tốt',
       note: 'Kiểm kê định kỳ đạt chuẩn',
@@ -688,7 +705,7 @@ export function buildMaintenanceCostRows(
         costVnd,
       };
     })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
 }
 
 /* ======================== 4. SECURITY & DISCIPLINE ======================== */
@@ -747,11 +764,11 @@ export function buildViolationReportRows(
         description: v.description,
         repeatCount: countByStudent.get(v.studentId) ?? 1,
         severity: v.severity,
-        fineAmount: v.fineAmount,
+        fineAmount: Math.max(0, safeFiniteNumber(v.fineAmount, 0)),
         resolved: v.resolved,
       };
     })
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }
 
 export interface SecurityAuditRow {
@@ -831,7 +848,7 @@ export function buildSecurityAuditRows(
     });
   });
 
-  return rows.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return rows.sort((a, b) => (b.timestamp ?? '').localeCompare(a.timestamp ?? ''));
 }
 
 /* ======================== 5. EXECUTIVE OPERATIONS (BAN GIÁM HIỆU) ======================== */
@@ -843,13 +860,13 @@ export type PolicyCategory =
   | 'Con gia đình chính sách';
 
 export function inferStudentCohort(className: string): string {
-  const match = /K(\d{2})/i.exec(className);
+  const match = /K(\d{2})/i.exec(className ?? '');
   return match ? `Khóa K${match[1]}` : 'Khóa K16';
 }
 
 export function inferStudentPolicy(student: Student): PolicyCategory {
-  const h = student.hometown.toLowerCase();
-  const codeNum = parseInt(student.studentCode.replace(/\D/g, ''), 10) || 1;
+  const h = (student.hometown ?? '').toLowerCase();
+  const codeNum = parseInt((student.studentCode ?? '').replace(/\D/g, ''), 10) || 1;
   if (
     h.includes('hà giang') ||
     h.includes('lào cai') ||

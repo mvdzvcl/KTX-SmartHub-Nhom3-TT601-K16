@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BedDouble,
@@ -80,6 +80,13 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
 
   const [isContractPrintOpen, setIsContractPrintOpen] = useState(false);
   const [copiedCccd, setCopiedCccd] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const myRoom = currentStudent?.roomId ? getRoomById(currentStudent.roomId) : undefined;
   const myBuilding = myRoom ? getBuildingById(myRoom.buildingId) : undefined;
@@ -122,8 +129,13 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
       navigator.clipboard.writeText(currentStudent.cccd).catch(() => {});
     }
     setCopiedCccd(true);
-    addToast({ type: 'info', title: 'Đã sao chép số CCCD', message: currentStudent.cccd });
-    window.setTimeout(() => setCopiedCccd(false), 1600);
+    const masked =
+      currentStudent.cccd.length >= 4
+        ? `${'*'.repeat(Math.max(4, currentStudent.cccd.length - 4))}${currentStudent.cccd.slice(-4)}`
+        : 'Đã lưu vào bộ nhớ tạm';
+    addToast({ type: 'info', title: 'Đã sao chép số CCCD', message: masked });
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedCccd(false), 1600);
   };
 
   return (
@@ -188,7 +200,7 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
                       {currentStudent.fullName}
                     </h2>
                     {getStudentStatusBadge(currentStudent.status)}
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/[0.12] px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                       <ShieldCheck className="h-3 w-3" />
                       Đã xác thực
                     </span>
@@ -245,6 +257,7 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyCccd}
+                    aria-label="Sao chép số CCCD"
                     className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     title="Sao chép CCCD"
                   >
@@ -395,7 +408,7 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
             <div>
               <div className="mb-4 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-400">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/[0.12] text-indigo-600 dark:text-indigo-400">
                     <FileSignature className="h-5 w-5" strokeWidth={1.6} />
                   </div>
                   <div>

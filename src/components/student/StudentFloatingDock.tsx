@@ -197,7 +197,7 @@ export const StudentFloatingDock: React.FC = () => {
       transition={{ duration: 0.45, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
       onMouseMove={(e) => mouseX.set(e.pageX)}
       onMouseLeave={() => mouseX.set(Infinity)}
-      className="fixed bottom-4 left-1/2 z-30 hidden -translate-x-1/2 items-end gap-2.5 rounded-[24px] border border-sky-300/30 bg-[#07112b]/82 px-3.5 pb-2 pt-2.5 shadow-[0_22px_50px_-10px_rgba(3,10,30,0.85),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-2xl md:flex"
+      className="fixed bottom-4 left-1/2 z-30 hidden -translate-x-1/2 items-end gap-2.5 rounded-[24px] border border-sky-300/30 bg-[#07112b]/[0.82] px-3.5 pb-2 pt-2.5 shadow-[0_22px_50px_-10px_rgba(3,10,30,0.85),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-2xl md:flex"
     >
       {/* Top optical prism hairline */}
       <span

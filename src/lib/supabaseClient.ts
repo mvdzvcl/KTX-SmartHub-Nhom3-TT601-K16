@@ -26,23 +26,146 @@ interface StoredRuntimeConfig {
 let cachedClientKey = '';
 let cachedClient: SupabaseClient | null = null;
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 function normalizeUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+function isMetadataOrLinkLocalHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === 'metadata.google.internal' || lower === 'metadata.goog') {
+    return true;
+  }
+  if (lower.startsWith('169.254.')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Validates a Supabase project base URL.
+ * - Requires HTTPS for remote hosts (blocks plaintext HTTP, javascript:, data:, file:, etc.)
+ * - Allows HTTP only for loopback development hosts (localhost, 127.0.0.1, [::1])
+ * - Rejects embedded credentials, query strings, fragments, and cloud metadata endpoints
+ */
 export function isValidSupabaseUrl(url: string): boolean {
   try {
-    const parsed = new URL(normalizeUrl(url));
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const normalized = normalizeUrl(url);
+    if (!normalized) return false;
+    const parsed = new URL(normalized);
+    if (!parsed.hostname) return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.search || parsed.hash) return false;
+    if (isMetadataOrLinkLocalHost(parsed.hostname)) return false;
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
+function decodeBase64Url(segment: string): string | null {
+  try {
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    if (typeof atob === 'function') {
+      return atob(padded);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Detects privileged Supabase secret / service_role / management keys so they are
+ * never stored in browser localStorage or instantiated in client code.
+ */
+export function isLikelyServiceRoleKey(key: string): boolean {
+  const trimmed = key.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('sb_secret_') || trimmed.startsWith('sbp_')) {
+    return true;
+  }
+  const parts = trimmed.split('.');
+  if (parts.length === 3 && parts[1]) {
+    const decoded = decodeBase64Url(parts[1]);
+    if (decoded) {
+      try {
+        const payload = JSON.parse(decoded) as { role?: unknown };
+        if (payload?.role === 'service_role') {
+          return true;
+        }
+      } catch {
+        // Non-JSON payload; ignore safely
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Ensures auth redirect URLs remain same-origin and never accept javascript:, data:,
+ * protocol-relative (//evil.com), or cross-origin open redirects.
+ */
+export function sanitizeRedirectTo(raw?: string): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const baseOrigin = window.location.origin;
+  if (!baseOrigin || baseOrigin === 'null') return undefined;
+
+  const candidate = (raw ?? baseOrigin).trim();
+  if (!candidate) return undefined;
+  if (candidate.startsWith('//') || /[\u0000-\u001F\u007F]/.test(candidate)) {
+    return undefined;
+  }
+  if (/^(javascript|data|vbscript|file):/i.test(candidate)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(candidate, baseOrigin);
+    if (parsed.username || parsed.password) return undefined;
+    const isAllowedProto =
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'capacitor:';
+    if (!isAllowedProto) return undefined;
+    if (parsed.origin !== baseOrigin) return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Redacts token/key-like substrings and internal stack traces before surfacing errors to UI.
+ */
+export function sanitizeSupabaseError(
+  rawMessage?: string,
+  fallback = 'Không thể kết nối máy chủ. Vui lòng thử lại.'
+): string {
+  if (!rawMessage) return fallback;
+  const firstLine = rawMessage.split(/\r?\n/)[0]?.trim() ?? '';
+  if (!firstLine) return fallback;
+  const redacted = firstLine
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted-token]')
+    .replace(/\b(sb_secret_|sbp_)[A-Za-z0-9_-]+/g, '[redacted-key]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/\s+at\s+\S+.*/g, '');
+  if (!redacted) return fallback;
+  return redacted.length > 200 ? `${redacted.slice(0, 197)}...` : redacted;
+}
+
 export function getEnvSupabaseConfig(): { url: string; anonKey: string } | null {
   const url = normalizeUrl(import.meta.env.VITE_SUPABASE_URL ?? '');
   const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
-  if (!url || !anonKey) return null;
+  if (!url || !anonKey || !isValidSupabaseUrl(url) || isLikelyServiceRoleKey(anonKey)) {
+    return null;
+  }
   return { url, anonKey };
 }
 
@@ -53,10 +176,12 @@ export function getRuntimeSupabaseConfig(): StoredRuntimeConfig | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredRuntimeConfig>;
     if (!parsed?.url || !parsed?.anonKey) return null;
-    return {
-      url: normalizeUrl(parsed.url),
-      anonKey: parsed.anonKey.trim(),
-    };
+    const url = normalizeUrl(String(parsed.url));
+    const anonKey = String(parsed.anonKey).trim();
+    if (!isValidSupabaseUrl(url) || !anonKey || isLikelyServiceRoleKey(anonKey)) {
+      return null;
+    }
+    return { url, anonKey };
   } catch {
     return null;
   }
@@ -78,9 +203,24 @@ export function getSupabaseConfig(): SupabaseConfig {
 
 export function saveRuntimeSupabaseConfig(url: string, anonKey: string): void {
   if (typeof window === 'undefined') return;
+  const normalizedUrl = normalizeUrl(url);
+  const trimmedKey = anonKey.trim();
+  if (!isValidSupabaseUrl(normalizedUrl)) {
+    throw new Error(
+      'Project URL không hợp lệ. Chỉ chấp nhận HTTPS (hoặc HTTP localhost khi phát triển).'
+    );
+  }
+  if (!trimmedKey) {
+    throw new Error('Anon Key không được để trống.');
+  }
+  if (isLikelyServiceRoleKey(trimmedKey)) {
+    throw new Error(
+      'Từ chối lưu khóa đặc quyền (service_role / secret key) trên trình duyệt. Chỉ sử dụng Anon / Publishable Key.'
+    );
+  }
   const payload: StoredRuntimeConfig = {
-    url: normalizeUrl(url),
-    anonKey: anonKey.trim(),
+    url: normalizedUrl,
+    anonKey: trimmedKey,
   };
   window.localStorage.setItem(RUNTIME_CONFIG_KEY, JSON.stringify(payload));
   cachedClient = null;
@@ -101,7 +241,7 @@ export function getSupabaseClient(override?: {
   const url = normalizeUrl(override?.url ?? getSupabaseConfig().url);
   const anonKey = (override?.anonKey ?? getSupabaseConfig().anonKey).trim();
 
-  if (!url || !anonKey || !isValidSupabaseUrl(url)) {
+  if (!url || !anonKey || !isValidSupabaseUrl(url) || isLikelyServiceRoleKey(anonKey)) {
     return null;
   }
 
@@ -159,7 +299,9 @@ export async function signInAdminWithSupabase(
             ? 'Email hoặc mật khẩu Quản trị không chính xác.'
             : msg.includes('email not confirmed')
               ? 'Email Quản trị chưa được xác nhận trên máy chủ.'
-              : error?.message || 'Đăng nhập Quản trị thất bại.',
+              : msg.includes('rate limit')
+                ? 'Thử đăng nhập quá nhanh. Vui lòng đợi ít phút rồi thử lại.'
+                : 'Đăng nhập Quản trị thất bại.',
       };
     }
 
@@ -190,7 +332,7 @@ export async function signInAdminWithSupabase(
       ok: false,
       error:
         err instanceof Error
-          ? `Lỗi kết nối xác thực: ${err.message}`
+          ? `Lỗi kết nối xác thực: ${sanitizeSupabaseError(err.message, 'Không thể kết nối máy chủ xác thực.')}`
           : 'Không thể kết nối máy chủ xác thực.',
     };
   }
@@ -291,15 +433,25 @@ export async function signInUnifiedWithSupabase(
           ? 'Email/mã sinh viên hoặc mật khẩu không chính xác.'
           : msg.includes('email not confirmed')
             ? 'Email của bạn chưa được xác nhận. Vui lòng kiểm tra hộp thư.'
-            : error?.message || 'Đăng nhập thất bại.',
+            : msg.includes('rate limit')
+              ? 'Thử đăng nhập quá nhanh. Vui lòng đợi ít phút rồi thử lại.'
+              : 'Đăng nhập thất bại.',
       };
     }
 
-    const { data: adminRow } = await client
+    const { data: adminRow, error: adminRoleError } = await client
       .from('admin_users')
       .select('user_id, email, full_name')
       .eq('user_id', data.user.id)
       .maybeSingle();
+
+    if (adminRoleError) {
+      await client.auth.signOut();
+      return {
+        ok: false,
+        error: 'Không thể xác minh phân quyền tài khoản lúc này. Vui lòng thử lại.',
+      };
+    }
 
     if (adminRow) {
       return {
@@ -336,7 +488,7 @@ export async function signInUnifiedWithSupabase(
       ok: false,
       error:
         err instanceof Error
-          ? `Lỗi kết nối xác thực: ${err.message}`
+          ? `Lỗi kết nối xác thực: ${sanitizeSupabaseError(err.message, 'Không thể kết nối máy chủ xác thực.')}`
           : 'Không thể kết nối máy chủ xác thực.',
     };
   }
@@ -359,8 +511,9 @@ export async function registerStudentWithSupabase(payload: {
   }
 
   try {
-    const emailRedirectTo =
-      typeof window !== 'undefined' ? window.location.origin : undefined;
+    const emailRedirectTo = sanitizeRedirectTo(
+      typeof window !== 'undefined' ? window.location.origin : undefined
+    );
 
     const { data, error } = await client.auth.signUp({
       email: payload.email.trim(),
@@ -386,7 +539,7 @@ export async function registerStudentWithSupabase(payload: {
             ? 'Mật khẩu cần tối thiểu 6 ký tự.'
             : msg.includes('rate limit')
               ? 'Gửi yêu cầu quá nhanh, vui lòng thử lại sau ít phút.'
-              : error?.message || 'Không thể tạo tài khoản.',
+              : 'Không thể tạo tài khoản. Vui lòng kiểm tra thông tin và thử lại.',
       };
     }
 
@@ -407,7 +560,7 @@ export async function registerStudentWithSupabase(payload: {
       ok: false,
       error:
         err instanceof Error
-          ? `Lỗi kết nối: ${err.message}`
+          ? `Lỗi kết nối: ${sanitizeSupabaseError(err.message, 'Không thể kết nối máy chủ.')}`
           : 'Không thể kết nối máy chủ.',
     };
   }
@@ -425,8 +578,9 @@ export async function requestPasswordResetWithSupabase(
   }
 
   try {
-    const redirectTo =
-      typeof window !== 'undefined' ? window.location.origin : undefined;
+    const redirectTo = sanitizeRedirectTo(
+      typeof window !== 'undefined' ? window.location.origin : undefined
+    );
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,
     });
@@ -438,7 +592,7 @@ export async function requestPasswordResetWithSupabase(
           ? 'Bạn vừa gửi yêu cầu gần đây. Vui lòng thử lại sau vài phút.'
           : msg.includes('invalid')
             ? 'Địa chỉ email chưa hợp lệ.'
-            : error.message || 'Không thể gửi email đặt lại mật khẩu.',
+            : 'Không thể gửi email đặt lại mật khẩu.',
       };
     }
     return { ok: true };
@@ -447,7 +601,7 @@ export async function requestPasswordResetWithSupabase(
       ok: false,
       error:
         err instanceof Error
-          ? `Lỗi kết nối: ${err.message}`
+          ? `Lỗi kết nối: ${sanitizeSupabaseError(err.message, 'Không thể kết nối máy chủ.')}`
           : 'Không thể kết nối máy chủ.',
     };
   }
@@ -472,7 +626,7 @@ export async function updatePasswordWithSupabase(
         ok: false,
         error: msg.includes('password')
           ? 'Mật khẩu mới cần tối thiểu 6 ký tự và khác mật khẩu cũ.'
-          : error.message || 'Không thể cập nhật mật khẩu.',
+          : 'Không thể cập nhật mật khẩu. Vui lòng thử lại.',
       };
     }
     return { ok: true };
@@ -481,7 +635,7 @@ export async function updatePasswordWithSupabase(
       ok: false,
       error:
         err instanceof Error
-          ? `Lỗi kết nối: ${err.message}`
+          ? `Lỗi kết nối: ${sanitizeSupabaseError(err.message, 'Không thể kết nối máy chủ.')}`
           : 'Không thể kết nối máy chủ.',
     };
   }
@@ -512,6 +666,25 @@ export async function testSupabaseConnection(override?: {
   url: string;
   anonKey: string;
 }): Promise<SupabaseConnectionResult> {
+  const effectiveKey = (override?.anonKey ?? getSupabaseConfig().anonKey).trim();
+  const effectiveUrl = normalizeUrl(override?.url ?? getSupabaseConfig().url);
+
+  if (effectiveKey && isLikelyServiceRoleKey(effectiveKey)) {
+    return {
+      ok: false,
+      error:
+        'Từ chối kết nối bằng khóa đặc quyền (service_role / secret key). Vui lòng chỉ dùng Anon / Publishable Key công khai.',
+    };
+  }
+
+  if (!effectiveUrl || !isValidSupabaseUrl(effectiveUrl)) {
+    return {
+      ok: false,
+      error:
+        'Project URL không hợp lệ. Chỉ chấp nhận https://... (hoặc http://localhost khi phát triển cục bộ).',
+    };
+  }
+
   const client = getSupabaseClient(override);
   if (!client) {
     return {
@@ -536,7 +709,7 @@ export async function testSupabaseConnection(override?: {
       }
       return {
         ok: false,
-        error: `Lỗi Supabase (${error.code ?? 'AUTH'}): ${error.message}`,
+        error: `Lỗi Supabase (${error.code ?? 'AUTH'}): ${sanitizeSupabaseError(error.message, 'Kiểm tra quyền RLS và Anon Key.')}`,
       };
     }
 
@@ -556,7 +729,7 @@ export async function testSupabaseConnection(override?: {
       }
       return {
         ok: false,
-        error: `Lỗi kiểm tra bảng: ${revCheck.error.message}`,
+        error: `Lỗi kiểm tra bảng: ${sanitizeSupabaseError(revCheck.error.message, 'Không thể xác minh schema.')}`,
       };
     }
 
@@ -567,7 +740,10 @@ export async function testSupabaseConnection(override?: {
       buildingsCount,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Không thể kết nối mạng tới Supabase.';
+    const message =
+      err instanceof Error
+        ? sanitizeSupabaseError(err.message, 'Không thể kết nối mạng tới Supabase.')
+        : 'Không thể kết nối mạng tới Supabase.';
     return {
       ok: false,
       error: `Không thể kết nối tới Supabase: ${message}`,

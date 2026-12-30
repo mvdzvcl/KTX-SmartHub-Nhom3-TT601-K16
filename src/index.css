@@ -118,15 +118,8 @@
 @media (prefers-reduced-motion: reduce) {
   .mobile-tiasang-rays,
   .mobile-aurora-ribbon,
-  .student-ticker-track {
-    animation: none !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .student-border-beam,
   .student-ticker-track,
-  .mobile-aurora-ribbon {
+  .student-border-beam {
     animation: none !important;
   }
 }

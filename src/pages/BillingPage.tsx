@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Banknote,
@@ -531,13 +531,24 @@ export function BillingPage() {
     };
   }, [studentInvoices]);
 
+  const copyTimerRef = useRef<number | null>(null);
+  const batchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (batchTimerRef.current !== null) window.clearTimeout(batchTimerRef.current);
+    };
+  }, []);
+
   // Helper: copy text with instant visual feedback
   const handleCopy = (key: string, text: string) => {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
     setCopiedKey(key);
-    window.setTimeout(() => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedKey((prev) => (prev === key ? null : prev));
     }, 1800);
   };
@@ -627,24 +638,39 @@ export function BillingPage() {
       setReadingError("Vui lòng chọn kỳ ghi chỉ số.");
       return;
     }
-    if (readingForm.currElectricity < readingForm.prevElectricity) {
+    const prevE = Number(readingForm.prevElectricity);
+    const currE = Number(readingForm.currElectricity);
+    const elecRate = Number(readingForm.electricityRate);
+    const prevW = Number(readingForm.prevWater);
+    const currW = Number(readingForm.currWater);
+    const watRate = Number(readingForm.waterRate);
+    const svcFee = Number(readingForm.serviceFee);
+    if (
+      ![prevE, currE, elecRate, prevW, currW, watRate, svcFee].every(
+        (n) => Number.isFinite(n) && n >= 0,
+      )
+    ) {
+      setReadingError("Chỉ số, đơn giá và phí dịch vụ phải là số hợp lệ không âm.");
+      return;
+    }
+    if (currE < prevE) {
       setReadingError("Chỉ số điện mới không được nhỏ hơn chỉ số điện cũ.");
       return;
     }
-    if (readingForm.currWater < readingForm.prevWater) {
+    if (currW < prevW) {
       setReadingError("Chỉ số nước mới không được nhỏ hơn chỉ số nước cũ.");
       return;
     }
     saveUtilityReading({
       roomId: readingForm.roomId,
       month: readingForm.month,
-      prevElectricity: Number(readingForm.prevElectricity),
-      currElectricity: Number(readingForm.currElectricity),
-      electricityRate: Number(readingForm.electricityRate),
-      prevWater: Number(readingForm.prevWater),
-      currWater: Number(readingForm.currWater),
-      waterRate: Number(readingForm.waterRate),
-      serviceFee: Number(readingForm.serviceFee),
+      prevElectricity: prevE,
+      currElectricity: currE,
+      electricityRate: elecRate,
+      prevWater: prevW,
+      currWater: currW,
+      waterRate: watRate,
+      serviceFee: svcFee,
     });
     setUtilityMonth(readingForm.month);
     setIsUtilityModalOpen(false);
@@ -658,7 +684,8 @@ export function BillingPage() {
       setBatchMessage(
         `Đã lập thành công ${count} hóa đơn mới cho ${formatMonthLabel(targetMonth)}.`,
       );
-      window.setTimeout(() => setBatchMessage(null), 5000);
+      if (batchTimerRef.current !== null) window.clearTimeout(batchTimerRef.current);
+      batchTimerRef.current = window.setTimeout(() => setBatchMessage(null), 5000);
     }
   };
 

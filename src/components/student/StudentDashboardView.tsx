@@ -1813,8 +1813,8 @@ export const StudentDashboardView: React.FC<{
                         className={cn(
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                           log.direction === 'in'
-                            ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                            ? 'bg-emerald-500/[0.12] text-emerald-600 dark:text-emerald-400'
+                            : 'bg-sky-500/[0.12] text-sky-600 dark:text-sky-400'
                         )}
                       >
                         {log.direction === 'in' ? (

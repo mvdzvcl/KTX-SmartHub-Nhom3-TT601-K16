@@ -88,7 +88,7 @@ export const AnimeScrambleCode: React.FC<{
     }
 
     animate(el, {
-      innerHTML: scrambleText({
+      textContent: scrambleText({
         text: value,
         chars: 'A-Z0-9',
         from: 'left',

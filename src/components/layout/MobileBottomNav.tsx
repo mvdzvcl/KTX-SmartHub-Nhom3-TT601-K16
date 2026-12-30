@@ -78,8 +78,8 @@ export const MobileBottomNav: React.FC = () => {
         className={cn(
           'mobile-glass-dock pointer-events-auto mx-auto max-w-md rounded-[26px] border p-1.5',
           isAdmin
-            ? 'border-indigo-500/18 bg-white dark:border-indigo-400/22 dark:bg-[#0e1326]'
-            : 'border-sky-500/22 bg-white dark:border-sky-400/22 dark:bg-[#0a1429]'
+            ? 'border-indigo-500/[0.18] bg-white dark:border-indigo-400/[0.22] dark:bg-[#0e1326]'
+            : 'border-sky-500/[0.22] bg-white dark:border-sky-400/[0.22] dark:bg-[#0a1429]'
         )}
       >
         <div className="grid grid-cols-5 gap-0.5">

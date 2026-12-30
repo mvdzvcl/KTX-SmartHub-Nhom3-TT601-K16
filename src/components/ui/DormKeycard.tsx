@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -66,6 +66,15 @@ export const DormKeycard: React.FC<DormKeycardProps> = ({
 }) => {
   const [flipped, setFlipped] = useState(false);
   const [scanVerified, setScanVerified] = useState(false);
+  const scanTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimerRef.current !== null) {
+        window.clearTimeout(scanTimerRef.current);
+      }
+    };
+  }, []);
   const isTouchDevice =
     typeof window !== 'undefined' &&
     (window.innerWidth < 768 || !window.matchMedia('(pointer: fine)').matches);
@@ -84,7 +93,8 @@ export const DormKeycard: React.FC<DormKeycardProps> = ({
     e.stopPropagation();
     setScanVerified(true);
     onQuickScan?.();
-    window.setTimeout(() => setScanVerified(false), 1800);
+    if (scanTimerRef.current !== null) window.clearTimeout(scanTimerRef.current);
+    scanTimerRef.current = window.setTimeout(() => setScanVerified(false), 1800);
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -224,39 +234,39 @@ export const DormKeycard: React.FC<DormKeycardProps> = ({
             {studentName}
           </p>
 
-          <div className="mt-2 grid grid-cols-3 border-t border-dashed border-slate-300/90 pt-1.5 text-[10px] leading-tight">
-            <div className="border-r border-dashed border-slate-300/90 pr-1.5">
+          <div className="mt-2 grid grid-cols-[1.06fr_1.24fr_0.7fr] border-t border-dashed border-slate-300/90 pt-1.5 text-[10px] leading-tight">
+            <div className="border-r border-dashed border-slate-300/90 pr-1">
               <p className="font-semibold text-slate-500">Mã số HSSV</p>
-              <p className="mt-0.5 truncate font-mono text-[10.5px] font-bold text-[#0f172a]">
+              <p className="mt-0.5 truncate font-mono text-[10px] font-bold text-[#0f172a]">
                 {studentCode}
               </p>
             </div>
-            <div className="border-r border-dashed border-slate-300/90 px-1.5">
+            <div className="border-r border-dashed border-slate-300/90 px-1">
               <p className="font-semibold text-slate-500">Ngày sinh</p>
-              <p className="mt-0.5 truncate font-mono text-[10.5px] font-semibold text-[#0f172a]">
+              <p className="mt-0.5 whitespace-nowrap font-mono text-[9.5px] sm:text-[10px] font-semibold tracking-tighter text-[#0f172a]">
                 {displayDob}
               </p>
             </div>
-            <div className="pl-1.5">
+            <div className="pl-1">
               <p className="font-semibold text-slate-500">Lớp</p>
-              <p className="mt-0.5 truncate font-mono text-[10.5px] font-bold text-[#046a38]">
+              <p className="mt-0.5 truncate font-mono text-[10px] font-bold text-[#046a38]">
                 {classNameLabel}
               </p>
             </div>
           </div>
 
-          <div className="mt-1.5 grid grid-cols-3 border-t border-dashed border-slate-300/90 pt-1.5 text-[10px] leading-tight">
-            <div className="border-r border-dashed border-slate-300/90 pr-1.5">
+          <div className="mt-1.5 grid grid-cols-[1.06fr_1.24fr_0.7fr] border-t border-dashed border-slate-300/90 pt-1.5 text-[10px] leading-tight">
+            <div className="border-r border-dashed border-slate-300/90 pr-1">
               <p className="font-semibold text-slate-500">Khoa</p>
               <p className="mt-0.5 line-clamp-2 font-semibold text-[#0f172a]">{faculty}</p>
             </div>
-            <div className="border-r border-dashed border-slate-300/90 px-1.5">
+            <div className="border-r border-dashed border-slate-300/90 px-1">
               <p className="font-semibold text-slate-500">Niên khóa</p>
-              <p className="mt-0.5 truncate font-mono text-[10.5px] font-semibold text-[#0f172a]">
+              <p className="mt-0.5 whitespace-nowrap font-mono text-[9.5px] sm:text-[10px] font-semibold tracking-tighter text-[#0f172a]">
                 {academicTerm}
               </p>
             </div>
-            <div className="pl-1.5">
+            <div className="pl-1">
               <p className="font-semibold text-slate-500">Hệ Đào tạo</p>
               <p className="mt-0.5 line-clamp-2 font-semibold text-[#0f172a]">
                 {trainingSystem}

@@ -12,6 +12,7 @@
     "build:student": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='student'; npx tsc -b; if ($LASTEXITCODE -eq 0) { npx vite build }\"",
     "build:admin": "powershell -NoProfile -Command \"$env:VITE_APP_PORTAL='admin'; npx tsc -b; if ($LASTEXITCODE -eq 0) { npx vite build }\"",
     "preview": "vite preview",
+    "test": "vitest run",
     "android:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal both",
     "android:student": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal student",
     "android:admin": "powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1 -Portal admin",
@@ -39,11 +40,12 @@
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@types/three": "^0.188.0",
-    "@vitejs/plugin-react": "4.3.3",
+    "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "10.4.20",
-    "postcss": "8.4.49",
+    "postcss": "^8.5.35",
     "tailwindcss": "3.4.15",
     "typescript": "5.6.3",
-    "vite": "5.4.11"
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
   }
 }

@@ -32,6 +32,7 @@ export function registerNativeBackHandler(
   let disposed = false;
 
   CapApp.addListener('backButton', ({ canGoBack }) => {
+    if (disposed) return;
     const current = getActivePage();
     if (current !== 'dashboard') {
       setActivePage('dashboard');
@@ -40,7 +41,7 @@ export function registerNativeBackHandler(
     if (canGoBack) {
       window.history.back();
     } else {
-      CapApp.minimizeApp().catch(() => CapApp.exitApp());
+      CapApp.minimizeApp().catch(() => CapApp.exitApp().catch(() => {}));
     }
   })
     .then((handle) => {
@@ -55,7 +56,10 @@ export function registerNativeBackHandler(
     .catch(() => {});
 
   return () => {
+    if (disposed) return;
     disposed = true;
-    cleanup?.();
+    const fn = cleanup;
+    cleanup = null;
+    fn?.();
   };
 }

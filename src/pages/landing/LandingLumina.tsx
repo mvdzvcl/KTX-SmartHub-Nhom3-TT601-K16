@@ -224,7 +224,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
               <button
                 type="button"
                 onClick={() => onOpenLogin('student')}
-                className="sd-lumina-hard inline-flex h-13 items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-[#042415] px-7 py-3.5 text-sm font-extrabold text-white transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#00703C] hover:shadow-none"
+                className="sd-lumina-hard inline-flex h-[52px] items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-[#042415] px-7 py-3.5 text-sm font-extrabold text-white transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#00703C] hover:shadow-none"
               >
                 <GraduationCap className="h-4 w-4 text-[#72E8AE]" />
                 <span>Vào Cổng Sinh viên</span>
@@ -233,7 +233,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
               <button
                 type="button"
                 onClick={() => scrollTo('register')}
-                className="sd-lumina-hard inline-flex h-13 items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-white px-7 py-3.5 text-sm font-extrabold text-[#042415] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#ECFDF5] hover:shadow-none"
+                className="sd-lumina-hard inline-flex h-[52px] items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-white px-7 py-3.5 text-sm font-extrabold text-[#042415] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#ECFDF5] hover:shadow-none"
               >
                 <Zap className="h-4 w-4 text-[#00703C]" />
                 <span>Đăng ký nội trú ngay</span>

@@ -51,6 +51,41 @@ export const SUPABASE_TABLES = [
 
 type RowRecord = Record<string, unknown>;
 
+function toFiniteNumber(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function toNonNegativeNumber(value: unknown, fallback = 0): number {
+  return Math.max(0, toFiniteNumber(value, fallback));
+}
+
+function sanitizeDbError(rawMessage: string | undefined, fallback: string): string {
+  if (!rawMessage) return fallback;
+  const firstLine = rawMessage.split(/\r?\n/)[0]?.trim() ?? '';
+  if (!firstLine) return fallback;
+  const redacted = firstLine
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted-token]')
+    .replace(/\b(sb_secret_|sbp_)[A-Za-z0-9_-]+/g, '[redacted-key]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/\b\d{12}\b/g, '[redacted-id]')
+    .replace(/\s+at\s+\S+.*/g, '');
+  if (!redacted) return fallback;
+  return redacted.length > 180 ? `${redacted.slice(0, 177)}...` : redacted;
+}
+
+function isMissingTableDbError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? '').toLowerCase();
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the table') ||
+    msg.includes('schema cache')
+  );
+}
+
 /* ======================== MAPPERS: TS -> DB ======================== */
 
 const mapBuildingToDb = (b: Building): RowRecord => ({
@@ -306,7 +341,7 @@ const mapBuildingFromDb = (row: RowRecord): Building => ({
   code: String(row.code),
   name: String(row.name),
   gender: row.gender as Building['gender'],
-  floors: Number(row.floors),
+  floors: Math.max(1, toFiniteNumber(row.floors, 1)),
   description: String(row.description ?? ''),
   managerName: String(row.manager_name ?? ''),
 });
@@ -315,10 +350,10 @@ const mapRoomFromDb = (row: RowRecord): Room => ({
   id: String(row.id),
   buildingId: String(row.building_id),
   code: String(row.code),
-  floor: Number(row.floor),
-  type: Number(row.type) as RoomType,
-  capacity: Number(row.capacity),
-  pricePerMonth: Number(row.price_per_month),
+  floor: Math.max(1, toFiniteNumber(row.floor, 1)),
+  type: toFiniteNumber(row.type, 4) as RoomType,
+  capacity: Math.max(1, toFiniteNumber(row.capacity, 4)),
+  pricePerMonth: toNonNegativeNumber(row.price_per_month, 0),
   status: row.status as Room['status'],
   amenities: Array.isArray(row.amenities) ? row.amenities.map(String) : [],
   note: row.note ? String(row.note) : undefined,
@@ -368,8 +403,8 @@ const mapContractFromDb = (row: RowRecord): Contract => ({
   roomId: String(row.room_id),
   startDate: String(row.start_date),
   endDate: String(row.end_date),
-  monthlyRent: Number(row.monthly_rent),
-  deposit: Number(row.deposit),
+  monthlyRent: toNonNegativeNumber(row.monthly_rent, 0),
+  deposit: toNonNegativeNumber(row.deposit, 0),
   status: row.status as Contract['status'],
   createdAt: String(row.created_at),
   terminationNote: row.termination_note ? String(row.termination_note) : undefined,
@@ -379,13 +414,13 @@ const mapUtilityFromDb = (row: RowRecord): UtilityReading => ({
   id: String(row.id),
   roomId: String(row.room_id),
   month: String(row.month),
-  prevElectricity: Number(row.prev_electricity),
-  currElectricity: Number(row.curr_electricity),
-  electricityRate: Number(row.electricity_rate),
-  prevWater: Number(row.prev_water),
-  currWater: Number(row.curr_water),
-  waterRate: Number(row.water_rate),
-  serviceFee: Number(row.service_fee),
+  prevElectricity: toNonNegativeNumber(row.prev_electricity, 0),
+  currElectricity: toNonNegativeNumber(row.curr_electricity, 0),
+  electricityRate: toNonNegativeNumber(row.electricity_rate, 0),
+  prevWater: toNonNegativeNumber(row.prev_water, 0),
+  currWater: toNonNegativeNumber(row.curr_water, 0),
+  waterRate: toNonNegativeNumber(row.water_rate, 0),
+  serviceFee: toNonNegativeNumber(row.service_fee, 0),
   recordedAt: String(row.recorded_at),
   billed: Boolean(row.billed),
 });
@@ -396,13 +431,13 @@ const mapInvoiceFromDb = (row: RowRecord): Invoice => ({
   roomId: String(row.room_id),
   studentId: row.student_id ? String(row.student_id) : undefined,
   month: String(row.month),
-  roomFee: Number(row.room_fee),
-  electricityUsage: Number(row.electricity_usage),
-  electricityFee: Number(row.electricity_fee),
-  waterUsage: Number(row.water_usage),
-  waterFee: Number(row.water_fee),
-  serviceFee: Number(row.service_fee),
-  totalAmount: Number(row.total_amount),
+  roomFee: toNonNegativeNumber(row.room_fee, 0),
+  electricityUsage: toNonNegativeNumber(row.electricity_usage, 0),
+  electricityFee: toNonNegativeNumber(row.electricity_fee, 0),
+  waterUsage: toNonNegativeNumber(row.water_usage, 0),
+  waterFee: toNonNegativeNumber(row.water_fee, 0),
+  serviceFee: toNonNegativeNumber(row.service_fee, 0),
+  totalAmount: toNonNegativeNumber(row.total_amount, 0),
   dueDate: String(row.due_date),
   status: row.status as Invoice['status'],
   paidAt: row.paid_at ? String(row.paid_at) : undefined,
@@ -435,7 +470,7 @@ const mapViolationFromDb = (row: RowRecord): Violation => ({
   type: String(row.type),
   description: String(row.description ?? ''),
   severity: row.severity as Violation['severity'],
-  fineAmount: Number(row.fine_amount),
+  fineAmount: toNonNegativeNumber(row.fine_amount, 0),
   resolved: Boolean(row.resolved),
 });
 
@@ -461,9 +496,9 @@ const mapNotificationFromDb = (row: RowRecord): AppNotification => ({
 
 const mapRevenueFromDb = (row: RowRecord): MonthlyRevenuePoint => ({
   month: String(row.month),
-  revenue: Number(row.revenue),
-  unpaid: Number(row.unpaid),
-  occupancyRate: Number(row.occupancy_rate),
+  revenue: toNonNegativeNumber(row.revenue, 0),
+  unpaid: toNonNegativeNumber(row.unpaid, 0),
+  occupancyRate: Math.min(100, toNonNegativeNumber(row.occupancy_rate, 0)),
 });
 
 const mapGateCheckInFromDb = (row: RowRecord): GateCheckIn => ({
@@ -496,9 +531,9 @@ const mapLaundryMachineFromDb = (row: RowRecord): LaundryMachine => ({
   id: String(row.id),
   name: String(row.name),
   zone: String(row.zone),
-  capacityKg: Number(row.capacity_kg ?? 9),
+  capacityKg: Math.max(1, toFiniteNumber(row.capacity_kg, 9)),
   status: (row.status as LaundryMachine['status']) ?? 'free',
-  remainingMin: Number(row.remaining_min ?? 0),
+  remainingMin: toNonNegativeNumber(row.remaining_min, 0),
   mode: row.mode ? String(row.mode) : undefined,
   bookedByStudentId: row.booked_by_student_id ? String(row.booked_by_student_id) : undefined,
 });
@@ -509,7 +544,7 @@ const mapFacilityBookingFromDb = (row: RowRecord): FacilityBooking => ({
   category: row.category === 'Thể thao' ? 'Thể thao' : 'Tự học',
   time: String(row.time),
   location: String(row.location),
-  slotsLeft: Number(row.slots_left ?? 0),
+  slotsLeft: toNonNegativeNumber(row.slots_left, 0),
   booked: Boolean(row.booked),
   bookedByStudentId: row.booked_by_student_id ? String(row.booked_by_student_id) : undefined,
 });
@@ -517,13 +552,13 @@ const mapFacilityBookingFromDb = (row: RowRecord): FacilityBooking => ({
 const mapMarketPostFromDb = (row: RowRecord): MarketPost => ({
   id: String(row.id),
   title: String(row.title),
-  price: Number(row.price ?? 0),
+  price: toNonNegativeNumber(row.price, 0),
   category: (row.category as MarketPost['category']) ?? 'Học tập',
   roomCode: String(row.room_code),
   sellerName: String(row.seller_name),
   phone: String(row.phone),
   condition: String(row.condition),
-  likes: Number(row.likes ?? 0),
+  likes: toNonNegativeNumber(row.likes, 0),
   liked: Boolean(row.liked),
   createdAt: String(row.created_at),
 });
@@ -540,11 +575,11 @@ const mapRoomNoteFromDb = (row: RowRecord): RoomNote => ({
 const mapRoomIotStateFromDb = (row: RowRecord): RoomIotState => ({
   roomId: String(row.room_id),
   acOn: Boolean(row.ac_on),
-  acTemp: Number(row.ac_temp ?? 26),
+  acTemp: Math.min(32, Math.max(16, toFiniteNumber(row.ac_temp, 26))),
   deskLampOn: Boolean(row.desk_lamp_on),
   heaterOn: Boolean(row.heater_on),
   choreDoneToday: Boolean(row.chore_done_today),
-  pomodoroSessions: Number(row.pomodoro_sessions ?? 2),
+  pomodoroSessions: toNonNegativeNumber(row.pomodoro_sessions, 2),
   updatedAt: String(row.updated_at ?? ''),
 });
 
@@ -612,8 +647,22 @@ export async function fetchAllFromSupabase(client: SupabaseClient): Promise<{
   ].filter(Boolean);
 
   if (errors.length > 0) {
-    throw new Error(errors[0]?.message ?? 'Không thể tải dữ liệu từ Supabase.');
+    throw new Error(sanitizeDbError(errors[0]?.message, 'Không thể tải dữ liệu từ Supabase.'));
   }
+
+  const readOptionalTable = <T,>(
+    table: string,
+    res: { data: RowRecord[] | null; error: { code?: string; message?: string } | null },
+    mapper: (row: RowRecord) => T
+  ): T[] => {
+    if (res.error) {
+      if (!isMissingTableDbError(res.error)) {
+        console.warn(`[dormRepository] Failed to read optional table "${table}".`);
+      }
+      return [];
+    }
+    return (res.data ?? []).map(mapper);
+  };
 
   const buildings = (buildingsRes.data ?? []).map(mapBuildingFromDb);
   const rooms = (roomsRes.data ?? []).map(mapRoomFromDb);
@@ -627,27 +676,13 @@ export async function fetchAllFromSupabase(client: SupabaseClient): Promise<{
   const announcements = (announcementsRes.data ?? []).map(mapAnnouncementFromDb);
   const notifications = (notificationsRes.data ?? []).map(mapNotificationFromDb);
   const revenueHistory = (revenueRes.data ?? []).map(mapRevenueFromDb);
-  const gateCheckIns = gateCheckInsRes.error
-    ? []
-    : (gateCheckInsRes.data ?? []).map(mapGateCheckInFromDb);
-  const passRequests = passRequestsRes.error
-    ? []
-    : (passRequestsRes.data ?? []).map(mapPassRequestFromDb);
-  const laundryMachines = laundryRes.error
-    ? []
-    : (laundryRes.data ?? []).map(mapLaundryMachineFromDb);
-  const facilityBookings = facilityRes.error
-    ? []
-    : (facilityRes.data ?? []).map(mapFacilityBookingFromDb);
-  const marketPosts = marketRes.error
-    ? []
-    : (marketRes.data ?? []).map(mapMarketPostFromDb);
-  const roomNotes = roomNotesRes.error
-    ? []
-    : (roomNotesRes.data ?? []).map(mapRoomNoteFromDb);
-  const roomIotStates = roomIotRes.error
-    ? []
-    : (roomIotRes.data ?? []).map(mapRoomIotStateFromDb);
+  const gateCheckIns = readOptionalTable('gate_checkins', gateCheckInsRes, mapGateCheckInFromDb);
+  const passRequests = readOptionalTable('pass_requests', passRequestsRes, mapPassRequestFromDb);
+  const laundryMachines = readOptionalTable('laundry_machines', laundryRes, mapLaundryMachineFromDb);
+  const facilityBookings = readOptionalTable('facility_bookings', facilityRes, mapFacilityBookingFromDb);
+  const marketPosts = readOptionalTable('market_posts', marketRes, mapMarketPostFromDb);
+  const roomNotes = readOptionalTable('room_notes', roomNotesRes, mapRoomNoteFromDb);
+  const roomIotStates = readOptionalTable('room_iot_states', roomIotRes, mapRoomIotStateFromDb);
 
   const isEmpty = buildings.length === 0 && rooms.length === 0 && students.length === 0;
 
@@ -688,7 +723,9 @@ async function upsertRows(
   if (rows.length === 0) return;
   const { error } = await client.from(table).upsert(rows, { onConflict });
   if (error) {
-    throw new Error(`Lỗi ghi bảng ${table}: ${error.message}`);
+    throw new Error(
+      `Lỗi ghi bảng ${table}: ${sanitizeDbError(error.message, 'Không đủ quyền hoặc dữ liệu không hợp lệ.')}`
+    );
   }
 }
 
@@ -772,7 +809,9 @@ async function deleteByIds(
   if (ids.length === 0) return;
   const { error } = await client.from(table).delete().in(keyColumn, ids);
   if (error) {
-    throw new Error(`Lỗi xóa bản ghi bảng ${table}: ${error.message}`);
+    throw new Error(
+      `Lỗi xóa bản ghi bảng ${table}: ${sanitizeDbError(error.message, 'Không đủ quyền thực hiện thao tác.')}`
+    );
   }
 }
 
@@ -992,7 +1031,10 @@ export async function syncBundleDiffToSupabase(
 
     return { ok: true, syncedOperations: ops };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Lỗi đồng bộ dữ liệu lên Supabase.';
+    const message =
+      err instanceof Error
+        ? sanitizeDbError(err.message, 'Lỗi đồng bộ dữ liệu lên Supabase.')
+        : 'Lỗi đồng bộ dữ liệu lên Supabase.';
     return { ok: false, error: message, syncedOperations: 0 };
   }
 }

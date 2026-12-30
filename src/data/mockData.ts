@@ -1,7 +1,6 @@
 import type {
   Announcement,
   AppNotification,
-  AuthUser,
   Building,
   Contract,
   FacilityBooking,
@@ -21,14 +20,6 @@ import type {
   UtilityReading,
   Violation,
 } from '../types';
-
-export const DEMO_ADMIN_USER: AuthUser = {
-  role: 'admin',
-  name: 'Đinh Minh Vũ (Ban quản lý)',
-  email: 'bql.ktx@tt601-k16.edu.vn',
-  title: 'Trưởng Ban Quản lý KTX',
-  avatarInitials: 'QL',
-};
 
 const BUILDINGS: Building[] = [
   {

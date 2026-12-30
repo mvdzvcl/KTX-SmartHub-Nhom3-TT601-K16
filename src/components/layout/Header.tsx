@@ -603,78 +603,47 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                     </p>
                   </div>
 
-                  {/* Role / Demo Account Switcher — Strictly Portal-Aware */}
-                  {(ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL) || ALLOW_STUDENT_PORTAL ? (
+                  {/* Student Demo Account Switcher — Never exposes one-click Admin switching */}
+                  {ALLOW_STUDENT_PORTAL && !isAdmin && (
                     <div className="border-b border-[#111827]/[0.08] p-2 dark:border-[#eef0f5]/[0.08]">
                       <p className="px-2.5 pb-1.5 pt-1 text-xs text-[#6b7487] dark:text-[#7a8296]">
-                        {ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL
-                          ? 'Chuyển nhanh vai trò'
-                          : 'Đổi tài khoản sinh viên mẫu'}
+                        Đổi tài khoản sinh viên mẫu
                       </p>
 
-                      {ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            switchRole('admin');
-                            setProfileOpen(false);
-                          }}
-                          className={cn(
-                            'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors duration-150',
-                            isAdmin
-                              ? 'bg-[#eceff4] text-[#111827] dark:bg-[#1a1e28] dark:text-[#eef0f5]'
-                              : 'text-[#4b5565] hover:bg-[#f5f7fa] dark:text-[#a3a9b8] dark:hover:bg-[#1a1e28]/60'
-                          )}
-                        >
-                          <ShieldCheck
-                            className="h-4 w-4 shrink-0 text-[#6b7487] dark:text-[#7a8296]"
-                            strokeWidth={1.5}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate">Ban quản lý KTX</p>
-                            <p className="text-xs font-normal text-[#6b7487] dark:text-[#7a8296]">
-                              Toàn quyền quản trị
-                            </p>
-                          </div>
-                        </button>
-                      )}
-
-                      {ALLOW_STUDENT_PORTAL && (
-                        <div className="mt-0.5 space-y-0.5">
-                          {demoStudents.map((st) => {
-                            const isSelected = !isAdmin && currentStudent?.id === st.id;
-                            return (
-                              <button
-                                key={st.id}
-                                type="button"
-                                onClick={() => {
-                                  switchRole('student', st.id);
-                                  setProfileOpen(false);
-                                }}
-                                className={cn(
-                                  'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors duration-150',
-                                  isSelected
-                                    ? 'bg-[#eceff4] text-[#111827] dark:bg-[#1a1e28] dark:text-[#eef0f5]'
-                                    : 'text-[#4b5565] hover:bg-[#f5f7fa] dark:text-[#a3a9b8] dark:hover:bg-[#1a1e28]/60'
-                                )}
-                              >
-                                <GraduationCap
-                                  className="h-4 w-4 shrink-0 text-[#6b7487] dark:text-[#7a8296]"
-                                  strokeWidth={1.5}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate">{st.fullName}</p>
-                                  <p className="font-mono text-xs font-normal text-[#6b7487] dark:text-[#7a8296]">
-                                    {st.studentCode} · {st.className}
-                                  </p>
-                                </div>
+                      <div className="mt-0.5 space-y-0.5">
+                        {demoStudents.map((st) => {
+                          const isSelected = !isAdmin && currentStudent?.id === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => {
+                                switchRole('student', st.id);
+                                setProfileOpen(false);
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors duration-150',
+                                isSelected
+                                  ? 'bg-[#eceff4] text-[#111827] dark:bg-[#1a1e28] dark:text-[#eef0f5]'
+                                  : 'text-[#4b5565] hover:bg-[#f5f7fa] dark:text-[#a3a9b8] dark:hover:bg-[#1a1e28]/60'
+                              )}
+                            >
+                              <GraduationCap
+                                className="h-4 w-4 shrink-0 text-[#6b7487] dark:text-[#7a8296]"
+                                strokeWidth={1.5}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate">{st.fullName}</p>
+                                <p className="font-mono text-xs font-normal text-[#6b7487] dark:text-[#7a8296]">
+                                  {st.studentCode} · {st.className}
+                                </p>
+                              </div>
                               </button>
                             );
                           })}
-                        </div>
-                      )}
+                      </div>
                     </div>
-                  ) : null}
+                  )}
 
                   {/* Open sibling web portal link (Web URL mode only, NEVER inside standalone APKs) */}
                   {!IS_PORTAL_BUILD_LOCKED && IS_PORTAL_SCOPED && (

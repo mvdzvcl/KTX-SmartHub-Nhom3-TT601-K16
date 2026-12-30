@@ -33,9 +33,9 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 - **Admin Mobile Cockpit**: Giao diện điều hành di động riêng biệt với vòng tròn lấp đầy, 4 nút lệnh nhanh, thẻ chỉ số vuốt ngang & danh sách duyệt đơn/sự cố theo tab.
 
 ## Tải ứng dụng Android (`v2.3`)
-Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)** để tải trực tiếp 2 file APK đã ký:
+Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)** để tải trực tiếp ứng dụng Sinh viên:
 - **`KTX-SmartHub-Student.apk`** — Ứng dụng Cổng Sinh viên (icon Logo CTECH viền xanh ngọc)
-- **`KTX-SmartHub-Admin.apk`** — Ứng dụng Cổng Quản trị (icon Logo CTECH viền xanh chàm + nhãn `ADMIN`)
+- *(Bản `KTX-SmartHub-Admin.apk` được giữ riêng tư cho chủ sở hữu tự build nội bộ, không phát hành công khai.)*
 
 ## Công nghệ sử dụng
 - **Frontend:** React 18, TypeScript, Vite 5, Tailwind CSS, Framer Motion, Anime.js v5
@@ -66,7 +66,15 @@ npm run android:student  # Chỉ build bản Sinh viên
 npm run android:admin    # Chỉ build bản Admin
 ```
 
-## Kết nối Cơ sở dữ liệu Supabase
-1. Tạo dự án trên [supabase.com](https://supabase.com) và chạy `supabase/schema.sql` trong **SQL Editor**.
+## Kết nối Cơ sở dữ liệu & Khóa bảo mật Admin (Supabase Auth + RLS)
+1. Tạo dự án trên [supabase.com](https://supabase.com) và chạy toàn bộ `supabase/schema.sql` trong **SQL Editor** (tạo 19 bảng dữ liệu, bảng `public.admin_users`, hàm `public.is_admin()` và chính sách RLS).
 2. Sao chép `.env.example` thành `.env.local`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, sau đó chạy lại `npm run dev`.
-*(Lưu ý: Khi không có biến môi trường Supabase, ứng dụng tự động chạy bằng dữ liệu mẫu tiếng Việt đầy đủ trên `localStorage`.)*
+3. **Tạo tài khoản Ban Quản lý bí mật (chỉ chủ dự án biết):**
+   - Vào **Supabase Dashboard → Authentication → Users → Add user → Create new user** (nhập email & mật khẩu riêng của bạn, bật *Auto Confirm User*).
+   - Sao chép **User UID** vừa tạo rồi chạy trong **SQL Editor**:
+     ```sql
+     INSERT INTO public.admin_users (user_id, email, full_name)
+     VALUES ('<USER_UID>', '<email_admin_cua_ban>', 'Ban Quản lý KTX');
+     ```
+   - Không có mật khẩu Admin cứng nào trong mã nguồn — mọi quyền Thêm/Sửa/Xóa trên các bảng quản trị cốt lõi đều bị RLS chặn ở máy chủ nếu không có phiên đăng nhập hợp lệ trong `public.admin_users`.
+*(Lưu ý: Cổng Sinh viên demo vẫn hoạt động mượt trên `localStorage` ngay cả khi chưa cấu hình `.env.local`.)*

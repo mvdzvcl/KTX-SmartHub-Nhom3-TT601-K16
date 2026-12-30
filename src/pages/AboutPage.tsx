@@ -18,7 +18,7 @@ import {
 import { Badge, Button, Card, ConfirmDialog } from '../components/ui';
 import { CtechLogo } from '../components/ui/CtechLogo';
 import { RoomKeyTag } from '../components/ui/RoomKeyTag';
-import { ALLOW_ADMIN_PORTAL, ALLOW_STUDENT_PORTAL } from '../config/portalConfig';
+import { ALLOW_STUDENT_PORTAL } from '../config/portalConfig';
 import { useDorm } from '../context/DormContext';
 import { PROJECT_INFO, TEAM_MEMBERS } from '../data/teamInfo';
 import { cn, formatCurrency } from '../utils/format';
@@ -135,11 +135,6 @@ export const AboutPage: React.FC = () => {
       .map((id) => students.find((s) => s.id === id))
       .filter((s): s is NonNullable<typeof s> => Boolean(s));
   }, [students]);
-
-  const handleSwitchToAdmin = () => {
-    switchRole('admin');
-    setActivePage('dashboard');
-  };
 
   const handleSwitchToStudent = (studentId: string) => {
     switchRole('student', studentId);
@@ -396,30 +391,9 @@ export const AboutPage: React.FC = () => {
             </div>
           </div>
 
-          {ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL && (
-            <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#111827]/[0.08] pt-5 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#eef0f5]/[0.08]">
-              <button
-                type="button"
-                onClick={handleSwitchToAdmin}
-                className={cn(
-                  'flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors duration-150',
-                  user?.role === 'admin'
-                    ? 'border-[#1d4ed8]/45 bg-[#1d4ed8]/[0.05] dark:border-[#60a5fa]/45 dark:bg-[#60a5fa]/10'
-                : 'border-[#111827]/[0.08] bg-[#f5f7fa] hover:bg-[#eceff4] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b0d14] dark:hover:bg-[#1a1e28]'
-            )}
-          >
-            <ShieldCheck className="h-4 w-4 shrink-0 text-[#6b7487] dark:text-[#7a8296]" strokeWidth={1.5} />
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[#111827] dark:text-[#eef0f5]">
-                Ban quản lý KTX
-              </p>
-              <p className="truncate text-xs text-[#6b7487] dark:text-[#7a8296]">
-                Toàn quyền quản trị
-              </p>
-            </div>
-          </button>
-
-          {demoSwitchStudents.map((student) => {
+          {ALLOW_STUDENT_PORTAL && user?.role !== 'admin' && (
+            <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#111827]/[0.08] pt-5 sm:grid-cols-3 dark:border-[#eef0f5]/[0.08]">
+              {demoSwitchStudents.map((student) => {
             const room = student.roomId ? getRoomById(student.roomId) : undefined;
             const isActive = user?.role === 'student' && user?.studentId === student.id;
 

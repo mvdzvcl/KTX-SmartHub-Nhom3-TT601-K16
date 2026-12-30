@@ -31,7 +31,6 @@ import {
   PORTAL_BRAND,
 } from '../config/portalConfig';
 import { useDorm } from '../context/DormContext';
-import { DEMO_ADMIN_USER } from '../data/mockData';
 import { PROJECT_INFO, TEAM_MEMBERS } from '../data/teamInfo';
 import type { RoomStatus, UserRole } from '../types';
 import { cn, formatCurrency } from '../utils/format';
@@ -112,13 +111,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   );
   const [identifier, setIdentifier] = useState<string>(
     resolvedInitialRole === 'admin'
-      ? DEMO_ADMIN_USER.email
+      ? ''
       : demoStudents[0]?.email ?? 'khang.tm.tt601@st.edu.vn'
   );
   const [password, setPassword] = useState<string>(
-    resolvedInitialRole === 'admin' ? 'ktx2026@admin' : 'sv2026@demo'
+    resolvedInitialRole === 'admin' ? '' : 'sv2026@demo'
   );
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
   const showRoleTabs = ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL;
@@ -153,18 +153,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   useEffect(() => {
     setError('');
     if (selectedRole === 'admin') {
-      setIdentifier(DEMO_ADMIN_USER.email);
-      setPassword('ktx2026@admin');
+      setIdentifier('');
+      setPassword('');
     } else {
       setIdentifier(activeDemoStudent?.email ?? 'khang.tm.tt601@st.edu.vn');
       setPassword('sv2026@demo');
     }
   }, [selectedRole, activeDemoStudent]);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmedId = identifier.trim();
-    const trimmedPass = password.trim();
 
     if (!trimmedId) {
       setError(
@@ -174,17 +173,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       );
       return;
     }
-    if (trimmedPass.length < 4) {
+
+    if (selectedRole === 'admin' && ALLOW_ADMIN_PORTAL) {
+      if (!password) {
+        setError('Vui lòng nhập mật khẩu Quản trị');
+        return;
+      }
+      setError('');
+      setIsSubmitting(true);
+      try {
+        const res = await loginAsAdmin(trimmedId, password);
+        if (!res.ok) {
+          setError(res.error ?? 'Email hoặc mật khẩu Quản trị không chính xác.');
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (password.trim().length < 4) {
       setError('Mật khẩu cần tối thiểu 4 ký tự');
       return;
     }
 
     setError('');
-    if (selectedRole === 'admin' && ALLOW_ADMIN_PORTAL) {
-      loginAsAdmin(trimmedId);
-      return;
-    }
-
     if (ALLOW_STUDENT_PORTAL) {
       const matchedStudent = students.find(
         (s) =>
@@ -618,8 +631,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     if (error) setError('');
                   }}
                   placeholder={
-                    selectedRole === 'admin' ? 'bql.ktx@tt601-k16.edu.vn' : 'TT601001'
+                    selectedRole === 'admin' ? 'admin@example.com' : 'TT601001'
                   }
+                  autoComplete={selectedRole === 'admin' ? 'username' : 'off'}
                   className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
                 />
               </div>
@@ -633,7 +647,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     Mật khẩu
                   </label>
                   <span className="text-[11px] text-[#6b7487] dark:text-[#7a8296]">
-                    Điền sẵn để demo
+                    {selectedRole === 'admin'
+                      ? 'Xác thực bảo mật qua máy chủ'
+                      : 'Điền sẵn để demo'}
                   </span>
                 </div>
                 <div className="relative">
@@ -645,7 +661,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       setPassword(e.target.value);
                       if (error) setError('');
                     }}
-                    placeholder="Mật khẩu"
+                    placeholder={
+                      selectedRole === 'admin'
+                        ? 'Nhập mật khẩu Quản trị viên'
+                        : 'Mật khẩu'
+                    }
+                    autoComplete={selectedRole === 'admin' ? 'current-password' : 'off'}
                     className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] pl-3.5 pr-10 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
                   />
                   <button
@@ -676,8 +697,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="submit"
                 variant="primary"
                 size="lg"
+                disabled={isSubmitting}
                 className={cn(
-                  'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98]',
+                  'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98] disabled:opacity-60',
                   isStudentMode
                     ? 'bg-gradient-to-r from-[#2563eb] via-[#1d4ed8] to-[#0284c7] hover:opacity-95'
                     : 'bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1d4ed8] hover:opacity-95'
@@ -685,7 +707,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 icon={<ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
               >
                 {selectedRole === 'admin'
-                  ? 'Vào Cổng Ban Quản lý KTX'
+                  ? isSubmitting
+                    ? 'Đang xác thực Quản trị...'
+                    : 'Đăng nhập Ban Quản lý KTX'
                   : `Vào Cổng Sinh viên (${activeDemoStudent?.studentCode ?? 'TT601001'})`}
               </Button>
             </form>

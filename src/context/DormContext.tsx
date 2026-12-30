@@ -13,13 +13,16 @@ import {
   ALLOW_STUDENT_PORTAL,
   PORTAL_STORAGE_KEY,
 } from '../config/portalConfig';
-import { DEMO_ADMIN_USER, INITIAL_MOCK_DATA } from '../data/mockData';
+import { INITIAL_MOCK_DATA } from '../data/mockData';
 import {
   clearRuntimeSupabaseConfig,
   getSupabaseClient,
   getSupabaseConfig,
   saveRuntimeSupabaseConfig,
+  signInAdminWithSupabase,
+  signOutAdminSession,
   testSupabaseConnection,
+  verifyAdminSession,
   type SupabaseConfigSource,
   type SupabaseConnectionResult,
 } from '../lib/supabaseClient';
@@ -52,7 +55,6 @@ import type {
   RoomStatus,
   Student,
   ToastMessage,
-  UserRole,
   UtilityReading,
   Violation,
 } from '../types';
@@ -193,10 +195,12 @@ function loadInitialState(): PersistedState {
     };
 
     const rawUser = parsed.user ?? null;
+    // Never trust a cached localStorage Admin role — only restore after verifying a real Supabase Auth session
     const sanitizedUser =
       rawUser &&
-      ((ACTIVE_PORTAL_MODE === 'student' && rawUser.role !== 'student') ||
-        (ACTIVE_PORTAL_MODE === 'admin' && rawUser.role !== 'admin'))
+      (rawUser.role === 'admin' ||
+        ACTIVE_PORTAL_MODE === 'admin' ||
+        (ACTIVE_PORTAL_MODE === 'student' && rawUser.role !== 'student'))
         ? null
         : rawUser;
 
@@ -260,9 +264,12 @@ export interface DormContextValue {
   addToast: (toast: Omit<ToastMessage, 'id'>) => void;
   removeToast: (id: string) => void;
 
-  loginAsAdmin: (email?: string) => void;
+  loginAsAdmin: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   loginAsStudent: (studentId?: string) => void;
-  switchRole: (role: UserRole, studentId?: string) => void;
+  switchRole: (role: 'student', studentId?: string) => void;
   logout: () => void;
 
   getRoomOccupants: (roomId: string) => Student[];
@@ -401,6 +408,37 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Ignore storage quota errors in private browsing
     }
   }, [persisted]);
+
+  // Verify any live Supabase Auth session for Admin access on mount
+  useEffect(() => {
+    if (!ALLOW_ADMIN_PORTAL) return;
+    let cancelled = false;
+    (async () => {
+      const res = await verifyAdminSession();
+      if (cancelled) return;
+      if (res.ok && res.user) {
+        const verifiedAdmin: AuthUser = {
+          role: 'admin',
+          name: res.user.fullName,
+          email: res.user.email,
+          title: 'Ban Quản lý KTX',
+          avatarInitials: getInitials(res.user.fullName),
+        };
+        setPersisted((prev) =>
+          prev.user?.role === 'admin' && prev.user.email === verifiedAdmin.email
+            ? prev
+            : { ...prev, user: verifiedAdmin }
+        );
+      } else {
+        setPersisted((prev) =>
+          prev.user?.role === 'admin' ? { ...prev, user: null } : prev
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Auto-connect to Supabase on mount if configured via .env or runtime config
   useEffect(() => {
@@ -653,18 +691,37 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const loginAsAdmin = useCallback(
-    (email?: string) => {
+    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
       if (!ALLOW_ADMIN_PORTAL) {
+        const msg =
+          'Vui lòng sử dụng KTX Admin (hoặc đường dẫn /admin) để đăng nhập Ban Quản lý.';
         addToast({
           type: 'warning',
           title: 'Cổng Sinh viên độc lập',
-          message: 'Vui lòng sử dụng KTX Admin (hoặc đường dẫn /admin) để đăng nhập Ban Quản lý.',
+          message: msg,
         });
-        return;
+        return { ok: false, error: msg };
       }
+
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail || !password) {
+        return { ok: false, error: 'Vui lòng nhập đầy đủ email và mật khẩu Quản trị.' };
+      }
+
+      const authRes = await signInAdminWithSupabase(trimmedEmail, password);
+      if (!authRes.ok || !authRes.user) {
+        return {
+          ok: false,
+          error: authRes.error ?? 'Email hoặc mật khẩu Quản trị không chính xác.',
+        };
+      }
+
       const adminUser: AuthUser = {
-        ...DEMO_ADMIN_USER,
-        email: email?.trim() ? email.trim() : DEMO_ADMIN_USER.email,
+        role: 'admin',
+        name: authRes.user.fullName,
+        email: authRes.user.email,
+        title: 'Ban Quản lý KTX',
+        avatarInitials: getInitials(authRes.user.fullName),
       };
       setPersisted((prev) => ({ ...prev, user: adminUser }));
       setActivePage('dashboard');
@@ -674,6 +731,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         title: 'Đăng nhập thành công',
         message: `Chào mừng ${adminUser.name} đến với KTX Admin.`,
       });
+      return { ok: true };
     },
     [addToast]
   );
@@ -717,21 +775,8 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const switchRole = useCallback(
-    (role: UserRole, studentId?: string) => {
-      if (role === 'admin') {
-        if (!ALLOW_ADMIN_PORTAL) return;
-        setPersisted((prev) => ({ ...prev, user: { ...DEMO_ADMIN_USER } }));
-        setActivePage('dashboard');
-        setGlobalSearch('');
-        addToast({
-          type: 'info',
-          title: 'Đã chuyển sang vai trò Quản trị',
-          message: 'Bạn đang thao tác với quyền Ban Quản lý KTX.',
-        });
-        return;
-      }
-
-      if (!ALLOW_STUDENT_PORTAL) return;
+    (role: 'student', studentId?: string) => {
+      if (role !== 'student' || !ALLOW_STUDENT_PORTAL) return;
       const target =
         (studentId ? data.students.find((s) => s.id === studentId) : undefined) ??
         data.students.find((s) => s.id === 'st-01') ??
@@ -753,6 +798,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(() => {
+    void signOutAdminSession();
     setPersisted((prev) => ({ ...prev, user: null }));
     setGlobalSearch('');
     setActivePage('dashboard');

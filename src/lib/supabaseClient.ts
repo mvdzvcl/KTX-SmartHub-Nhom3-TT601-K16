@@ -112,12 +112,135 @@ export function getSupabaseClient(override?: {
 
   cachedClient = createClient(url, anonKey, {
     auth: {
-      persistSession: false,
-      autoRefreshToken: false,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
     },
   });
   cachedClientKey = cacheKey;
   return cachedClient;
+}
+
+export interface AdminAuthResult {
+  ok: boolean;
+  user?: {
+    id: string;
+    email: string;
+    fullName: string;
+  };
+  error?: string;
+}
+
+export async function signInAdminWithSupabase(
+  email: string,
+  password: string
+): Promise<AdminAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error:
+        'Chưa kết nối máy chủ xác thực. Chỉ tài khoản Quản trị viên được cấu hình trên máy chủ mới có thể đăng nhập.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+
+    if (error || !data.user) {
+      const msg = (error?.message ?? '').toLowerCase();
+      return {
+        ok: false,
+        error:
+          msg.includes('invalid login credentials') || msg.includes('invalid')
+            ? 'Email hoặc mật khẩu Quản trị không chính xác.'
+            : msg.includes('email not confirmed')
+              ? 'Email Quản trị chưa được xác nhận trên máy chủ.'
+              : error?.message || 'Đăng nhập Quản trị thất bại.',
+      };
+    }
+
+    const { data: adminRow, error: roleError } = await client
+      .from('admin_users')
+      .select('user_id, email, full_name')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+
+    if (roleError || !adminRow) {
+      await client.auth.signOut();
+      return {
+        ok: false,
+        error: 'Tài khoản này chưa được cấp quyền Ban Quản lý KTX trên máy chủ.',
+      };
+    }
+
+    return {
+      ok: true,
+      user: {
+        id: adminRow.user_id,
+        email: adminRow.email,
+        fullName: adminRow.full_name || 'Ban Quản lý KTX',
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Lỗi kết nối xác thực: ${err.message}`
+          : 'Không thể kết nối máy chủ xác thực.',
+    };
+  }
+}
+
+export async function verifyAdminSession(): Promise<AdminAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false };
+  }
+
+  try {
+    const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+    const sessionUser = sessionData?.session?.user;
+    if (sessionErr || !sessionUser) {
+      return { ok: false };
+    }
+
+    const { data: adminRow, error: roleError } = await client
+      .from('admin_users')
+      .select('user_id, email, full_name')
+      .eq('user_id', sessionUser.id)
+      .maybeSingle();
+
+    if (roleError || !adminRow) {
+      await client.auth.signOut();
+      return { ok: false };
+    }
+
+    return {
+      ok: true,
+      user: {
+        id: adminRow.user_id,
+        email: adminRow.email,
+        fullName: adminRow.full_name || 'Ban Quản lý KTX',
+      },
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function signOutAdminSession(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.auth.signOut();
+  } catch {
+    // Ignore network sign-out errors so local logout always completes
+  }
 }
 
 function isMissingTableError(code?: string, message?: string): boolean {

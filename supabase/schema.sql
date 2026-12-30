@@ -287,10 +287,51 @@ CREATE TABLE IF NOT EXISTS public.room_iot_states (
 );
 
 -- ============================================================================
--- Bật Row Level Security (RLS) & tạo Policy phục vụ Demo đồ án
--- Lưu ý: Khi triển khai thực tế có Supabase Auth, hãy giới hạn policy theo
--- auth.uid() và phân quyền role (admin / student) trong bảng profiles.
+-- Xác thực Quản trị viên (Admin Auth) & Bảo mật Row Level Security (RLS)
+-- 1. Tạo tài khoản Admin trong Supabase -> Authentication -> Users -> Add user
+-- 2. Chạy lệnh SQL (thay UUID và email của bạn):
+--    INSERT INTO public.admin_users (user_id, email, full_name)
+--    VALUES ('<USER_UID>', '<email_admin_cua_ban>', 'Ban Quản lý KTX');
 -- ============================================================================
+CREATE TABLE IF NOT EXISTS public.admin_users (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL DEFAULT 'Ban Quản lý KTX',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "admin_users_select_self" ON public.admin_users;
+CREATE POLICY "admin_users_select_self"
+  ON public.admin_users
+  FOR SELECT
+  TO authenticated
+  USING (user_id = auth.uid());
+
+REVOKE ALL ON TABLE public.admin_users FROM anon, authenticated;
+GRANT SELECT ON TABLE public.admin_users TO authenticated;
+GRANT ALL ON TABLE public.admin_users TO service_role;
+
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.admin_users
+    WHERE user_id = auth.uid()
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated, service_role;
+
+-- Bảng quản trị cốt lõi: chỉ đọc công khai (phục vụ Cổng Sinh viên demo),
+-- CHỈ tài khoản nằm trong public.admin_users mới có quyền Thêm / Sửa / Xóa.
 DO $$
 DECLARE
   tbl TEXT;
@@ -303,27 +344,85 @@ BEGIN
     'contracts',
     'utility_readings',
     'invoices',
-    'maintenance_requests',
     'violations',
     'announcements',
     'notifications',
-    'revenue_history',
+    'revenue_history'
+  ]
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "allow_demo_all_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "public_read_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "admin_insert_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "admin_update_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "admin_delete_%s" ON public.%I;', tbl, tbl);
+
+    EXECUTE format(
+      'CREATE POLICY "public_read_%s" ON public.%I FOR SELECT TO anon, authenticated USING (true);',
+      tbl, tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY "admin_insert_%s" ON public.%I FOR INSERT TO authenticated WITH CHECK (public.is_admin());',
+      tbl, tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY "admin_update_%s" ON public.%I FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());',
+      tbl, tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY "admin_delete_%s" ON public.%I FOR DELETE TO authenticated USING (public.is_admin());',
+      tbl, tbl
+    );
+
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON TABLE public.%I FROM anon;', tbl);
+    EXECUTE format('GRANT SELECT ON TABLE public.%I TO anon;', tbl);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO authenticated, service_role;', tbl);
+  END LOOP;
+END $$;
+
+-- Bảng tương tác Cổng Sinh viên demo: cho phép Thêm/Sửa khi trải nghiệm,
+-- nhưng chỉ Admin mới có quyền Xóa bản ghi.
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
     'gate_checkins',
     'pass_requests',
     'laundry_machines',
     'facility_bookings',
     'market_posts',
     'room_notes',
-    'room_iot_states'
+    'room_iot_states',
+    'maintenance_requests'
   ]
   LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
     EXECUTE format('DROP POLICY IF EXISTS "allow_demo_all_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "public_read_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "student_demo_insert_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "student_demo_update_%s" ON public.%I;', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "admin_delete_%s" ON public.%I;', tbl, tbl);
+
     EXECUTE format(
-      'CREATE POLICY "allow_demo_all_%s" ON public.%I FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);',
-      tbl,
-      tbl
+      'CREATE POLICY "public_read_%s" ON public.%I FOR SELECT TO anon, authenticated USING (true);',
+      tbl, tbl
     );
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO anon, authenticated, service_role;', tbl);
+    EXECUTE format(
+      'CREATE POLICY "student_demo_insert_%s" ON public.%I FOR INSERT TO anon, authenticated WITH CHECK (true);',
+      tbl, tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY "student_demo_update_%s" ON public.%I FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);',
+      tbl, tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY "admin_delete_%s" ON public.%I FOR DELETE TO authenticated USING (public.is_admin());',
+      tbl, tbl
+    );
+
+    EXECUTE format('REVOKE DELETE ON TABLE public.%I FROM anon;', tbl);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO anon;', tbl);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO authenticated, service_role;', tbl);
   END LOOP;
 END $$;

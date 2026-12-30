@@ -24,7 +24,7 @@ export const CtechLogo: React.FC<CtechLogoProps> = ({ size = 'sm', className }) 
       )}
     >
       <img
-        src="/ctech-logo.png"
+        src={`${import.meta.env.BASE_URL}ctech-logo.png`}
         alt="Logo CTECH - Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa"
         className="h-full w-full object-contain"
         decoding="async"

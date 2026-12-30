@@ -47,6 +47,7 @@ const PREVIEW_SECURITY_HEADERS: Record<string, string> = {
 };
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react()],
   define: {
     'import.meta.env.VITE_APP_PORTAL': JSON.stringify(portal),

@@ -38,8 +38,8 @@ import {
   type SceneBuildResult,
 } from './ctechN02Builders';
 
-const CTECH_N02_BLENDER_GLB_URL = '/models/ctech-n02-ai.glb';
-const CTECH_N02_ROOM_GLB_URL = '/models/ctech-n02-room.glb';
+const CTECH_N02_BLENDER_GLB_URL = `${import.meta.env.BASE_URL}models/ctech-n02-ai.glb`;
+const CTECH_N02_ROOM_GLB_URL = `${import.meta.env.BASE_URL}models/ctech-n02-room.glb`;
 
 type GlbLoadState = 'idle' | 'loading' | 'ready' | 'error';
 type CameraPresetKey = 'hero' | 'entrance' | 'aerial' | 'rear';
@@ -1262,7 +1262,7 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-md ring-1 ring-emerald-300/40">
             <img
-              src="/ctech-logo.png"
+              src={`${import.meta.env.BASE_URL}ctech-logo.png`}
               alt="CTECH"
               className="h-full w-full object-contain"
             />

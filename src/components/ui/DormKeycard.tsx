@@ -136,7 +136,7 @@ export const DormKeycard: React.FC<DormKeycardProps> = ({
       <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 pb-1.5 pt-2.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <img
-            src="/ctech-logo.png"
+            src={`${import.meta.env.BASE_URL}ctech-logo.png`}
             alt="Logo CTECH"
             className="h-9 w-9 shrink-0 object-contain sm:h-10 sm:w-10"
           />
@@ -378,7 +378,7 @@ export const DormKeycard: React.FC<DormKeycardProps> = ({
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
                 <img
-                  src="/ctech-logo.png"
+                  src={`${import.meta.env.BASE_URL}ctech-logo.png`}
                   alt=""
                   className="h-28 w-28 object-contain opacity-[0.12]"
                 />

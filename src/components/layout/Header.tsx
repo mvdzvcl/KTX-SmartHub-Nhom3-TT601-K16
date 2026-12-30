@@ -645,20 +645,16 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                     </div>
                   )}
 
-                  {/* Open sibling web portal link (Web URL mode only, NEVER inside standalone APKs) */}
-                  {!IS_PORTAL_BUILD_LOCKED && IS_PORTAL_SCOPED && (
+                  {/* Open sibling web portal link — only shown to authenticated Admins in web URL mode */}
+                  {!IS_PORTAL_BUILD_LOCKED && IS_PORTAL_SCOPED && isAdmin && (
                     <div className="border-b border-[#111827]/[0.08] p-2 dark:border-[#eef0f5]/[0.08]">
                       <a
-                        href={isAdmin ? '/student' : '/admin'}
+                        href="/student"
                         className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#1d4ed8] transition-colors hover:bg-[#1d4ed8]/[0.07] dark:text-[#7dd3fc] dark:hover:bg-[#38bdf8]/[0.10]"
                       >
                         <span className="inline-flex items-center gap-2">
-                          {isAdmin ? (
-                            <GraduationCap className="h-4 w-4" strokeWidth={1.5} />
-                          ) : (
-                            <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
-                          )}
-                          <span>{isAdmin ? 'Mở Cổng Sinh viên (/student)' : 'Mở Cổng Admin (/admin)'}</span>
+                          <GraduationCap className="h-4 w-4" strokeWidth={1.5} />
+                          <span>Mở Cổng Sinh viên (/student)</span>
                         </span>
                         <ExternalLink className="h-3.5 w-3.5 opacity-70" />
                       </a>

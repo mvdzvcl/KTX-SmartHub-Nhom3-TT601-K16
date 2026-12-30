@@ -114,7 +114,7 @@ export function getSupabaseClient(override?: {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      detectSessionInUrl: true,
     },
   });
   cachedClientKey = cacheKey;
@@ -230,6 +230,260 @@ export async function verifyAdminSession(): Promise<AdminAuthResult> {
     };
   } catch {
     return { ok: false };
+  }
+}
+
+export interface UnifiedAuthResult {
+  ok: boolean;
+  role?: 'admin' | 'student';
+  invalidCredentials?: boolean;
+  user?: {
+    id: string;
+    email: string;
+    fullName: string;
+    studentCode?: string;
+    className?: string;
+    phone?: string;
+  };
+  error?: string;
+}
+
+export interface RegisterAuthResult {
+  ok: boolean;
+  needsEmailConfirm?: boolean;
+  user?: {
+    id: string;
+    email: string;
+    fullName: string;
+    studentCode?: string;
+    className?: string;
+    phone?: string;
+  };
+  error?: string;
+}
+
+export async function signInUnifiedWithSupabase(
+  email: string,
+  password: string
+): Promise<UnifiedAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Chưa kết nối máy chủ xác thực.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+
+    if (error || !data.user) {
+      const msg = (error?.message ?? '').toLowerCase();
+      const isInvalid =
+        msg.includes('invalid login credentials') || msg.includes('invalid');
+      return {
+        ok: false,
+        invalidCredentials: isInvalid,
+        error: isInvalid
+          ? 'Email/mã sinh viên hoặc mật khẩu không chính xác.'
+          : msg.includes('email not confirmed')
+            ? 'Email của bạn chưa được xác nhận. Vui lòng kiểm tra hộp thư.'
+            : error?.message || 'Đăng nhập thất bại.',
+      };
+    }
+
+    const { data: adminRow } = await client
+      .from('admin_users')
+      .select('user_id, email, full_name')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+
+    if (adminRow) {
+      return {
+        ok: true,
+        role: 'admin',
+        user: {
+          id: adminRow.user_id,
+          email: adminRow.email,
+          fullName: adminRow.full_name || 'Ban Quản lý KTX',
+        },
+      };
+    }
+
+    const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      role: 'student',
+      user: {
+        id: data.user.id,
+        email: data.user.email ?? email.trim(),
+        fullName:
+          typeof meta.full_name === 'string' && meta.full_name.trim()
+            ? meta.full_name.trim()
+            : (data.user.email ?? email.trim()).split('@')[0],
+        studentCode:
+          typeof meta.student_code === 'string' ? meta.student_code.trim() : undefined,
+        className:
+          typeof meta.class_name === 'string' ? meta.class_name.trim() : undefined,
+        phone: typeof meta.phone === 'string' ? meta.phone.trim() : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Lỗi kết nối xác thực: ${err.message}`
+          : 'Không thể kết nối máy chủ xác thực.',
+    };
+  }
+}
+
+export async function registerStudentWithSupabase(payload: {
+  email: string;
+  password: string;
+  fullName: string;
+  studentCode?: string;
+  className?: string;
+  phone?: string;
+}): Promise<RegisterAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Chưa kết nối máy chủ xác thực để tạo tài khoản.',
+    };
+  }
+
+  try {
+    const emailRedirectTo =
+      typeof window !== 'undefined' ? window.location.origin : undefined;
+
+    const { data, error } = await client.auth.signUp({
+      email: payload.email.trim(),
+      password: payload.password,
+      options: {
+        emailRedirectTo,
+        data: {
+          full_name: payload.fullName.trim(),
+          student_code: payload.studentCode?.trim() ?? '',
+          class_name: payload.className?.trim() ?? '',
+          phone: payload.phone?.trim() ?? '',
+        },
+      },
+    });
+
+    if (error || !data.user) {
+      const msg = (error?.message ?? '').toLowerCase();
+      return {
+        ok: false,
+        error: msg.includes('already registered') || msg.includes('already exists')
+          ? 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc bấm Quên mật khẩu.'
+          : msg.includes('password')
+            ? 'Mật khẩu cần tối thiểu 6 ký tự.'
+            : msg.includes('rate limit')
+              ? 'Gửi yêu cầu quá nhanh, vui lòng thử lại sau ít phút.'
+              : error?.message || 'Không thể tạo tài khoản.',
+      };
+    }
+
+    return {
+      ok: true,
+      needsEmailConfirm: !data.session,
+      user: {
+        id: data.user.id,
+        email: data.user.email ?? payload.email.trim(),
+        fullName: payload.fullName.trim(),
+        studentCode: payload.studentCode?.trim() || undefined,
+        className: payload.className?.trim() || undefined,
+        phone: payload.phone?.trim() || undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Lỗi kết nối: ${err.message}`
+          : 'Không thể kết nối máy chủ.',
+    };
+  }
+}
+
+export async function requestPasswordResetWithSupabase(
+  email: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Chưa kết nối máy chủ xác thực để gửi email đặt lại mật khẩu.',
+    };
+  }
+
+  try {
+    const redirectTo =
+      typeof window !== 'undefined' ? window.location.origin : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+    if (error) {
+      const msg = (error.message ?? '').toLowerCase();
+      return {
+        ok: false,
+        error: msg.includes('rate limit')
+          ? 'Bạn vừa gửi yêu cầu gần đây. Vui lòng thử lại sau vài phút.'
+          : msg.includes('invalid')
+            ? 'Địa chỉ email chưa hợp lệ.'
+            : error.message || 'Không thể gửi email đặt lại mật khẩu.',
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Lỗi kết nối: ${err.message}`
+          : 'Không thể kết nối máy chủ.',
+    };
+  }
+}
+
+export async function updatePasswordWithSupabase(
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Chưa kết nối máy chủ xác thực.',
+    };
+  }
+
+  try {
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) {
+      const msg = (error.message ?? '').toLowerCase();
+      return {
+        ok: false,
+        error: msg.includes('password')
+          ? 'Mật khẩu mới cần tối thiểu 6 ký tự và khác mật khẩu cũ.'
+          : error.message || 'Không thể cập nhật mật khẩu.',
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Lỗi kết nối: ${err.message}`
+          : 'Không thể kết nối máy chủ.',
+    };
   }
 }
 

@@ -66,7 +66,7 @@ const PageFallback: React.FC = () => (
 );
 
 const AppShell: React.FC = () => {
-  const { user, activePage, setActivePage, theme } = useDorm();
+  const { user, activePage, setActivePage, theme, isPasswordRecovery } = useDorm();
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
 
@@ -134,8 +134,8 @@ const AppShell: React.FC = () => {
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence mode="wait">
-        {!user ? (
-          showLanding && LandingPage ? (
+        {!user || isPasswordRecovery ? (
+          showLanding && LandingPage && !isPasswordRecovery ? (
             <motion.div
               key="landing-view"
               initial={{ opacity: 0 }}

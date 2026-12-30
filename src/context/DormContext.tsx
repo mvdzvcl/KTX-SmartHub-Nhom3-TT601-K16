@@ -18,10 +18,14 @@ import {
   clearRuntimeSupabaseConfig,
   getSupabaseClient,
   getSupabaseConfig,
+  registerStudentWithSupabase,
+  requestPasswordResetWithSupabase,
   saveRuntimeSupabaseConfig,
   signInAdminWithSupabase,
+  signInUnifiedWithSupabase,
   signOutAdminSession,
   testSupabaseConnection,
+  updatePasswordWithSupabase,
   verifyAdminSession,
   type SupabaseConfigSource,
   type SupabaseConnectionResult,
@@ -264,6 +268,22 @@ export interface DormContextValue {
   addToast: (toast: Omit<ToastMessage, 'id'>) => void;
   removeToast: (id: string) => void;
 
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
+  loginUnified: (
+    identifier: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  registerAccount: (payload: {
+    fullName: string;
+    studentCode?: string;
+    className?: string;
+    phone?: string;
+    email: string;
+    password: string;
+  }) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  updateUserPassword: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsAdmin: (
     email: string,
     password: string
@@ -373,6 +393,11 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [globalSearch, setGlobalSearch] = useState('');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash.includes('type=recovery');
+  });
+  const clearPasswordRecovery = useCallback(() => setIsPasswordRecovery(false), []);
 
   const initialDbCfg = useMemo(() => getSupabaseConfig(), []);
   const [dbStatus, setDbStatus] = useState<DbStatus>(
@@ -409,9 +434,24 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [persisted]);
 
-  // Verify any live Supabase Auth session for Admin access on mount
+  // Listen for password recovery & verify any live Supabase Auth session for Admin access
   useEffect(() => {
-    if (!ALLOW_ADMIN_PORTAL) return;
+    const client = getSupabaseClient();
+    const { data: authSub } = client
+      ? client.auth.onAuthStateChange((event) => {
+          if (event === 'PASSWORD_RECOVERY') {
+            setIsPasswordRecovery(true);
+            setPersisted((prev) => ({ ...prev, user: null }));
+          }
+        })
+      : { data: { subscription: null } };
+
+    if (!ALLOW_ADMIN_PORTAL || (typeof window !== 'undefined' && window.location.hash.includes('type=recovery'))) {
+      return () => {
+        authSub?.subscription?.unsubscribe();
+      };
+    }
+
     let cancelled = false;
     (async () => {
       const res = await verifyAdminSession();
@@ -437,6 +477,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     })();
     return () => {
       cancelled = true;
+      authSub?.subscription?.unsubscribe();
     };
   }, []);
 
@@ -689,6 +730,211 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       avatarInitials: getInitials(student.fullName),
     };
   }, []);
+
+  const loginUnified = useCallback(
+    async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const trimmedId = identifier.trim();
+      if (!trimmedId || !password) {
+        return {
+          ok: false,
+          error: 'Vui lòng nhập đầy đủ email/mã sinh viên và mật khẩu.',
+        };
+      }
+
+      // 1. Real server-side authentication for any email (handles BOTH Admin & registered Students)
+      if (trimmedId.includes('@')) {
+        const authRes = await signInUnifiedWithSupabase(trimmedId, password);
+        if (authRes.ok && authRes.user) {
+          if (authRes.role === 'admin') {
+            if (!ALLOW_ADMIN_PORTAL) {
+              await signOutAdminSession();
+              return {
+                ok: false,
+                error: 'Tài khoản Quản trị vui lòng đăng nhập trên ứng dụng KTX Admin.',
+              };
+            }
+            const adminUser: AuthUser = {
+              role: 'admin',
+              name: authRes.user.fullName,
+              email: authRes.user.email,
+              title: 'Ban Quản lý KTX',
+              avatarInitials: getInitials(authRes.user.fullName),
+            };
+            setPersisted((prev) => ({ ...prev, user: adminUser }));
+            setActivePage('dashboard');
+            setGlobalSearch('');
+            addToast({
+              type: 'success',
+              title: 'Đăng nhập thành công',
+              message: `Chào mừng ${adminUser.name} đến với KTX Admin.`,
+            });
+            return { ok: true };
+          }
+
+          if (!ALLOW_STUDENT_PORTAL) {
+            await signOutAdminSession();
+            return {
+              ok: false,
+              error: 'Tài khoản này chưa được cấp quyền Ban Quản lý KTX.',
+            };
+          }
+
+          const matched = data.students.find(
+            (s) => s.email.toLowerCase() === authRes.user!.email.toLowerCase()
+          );
+          const studentUser: AuthUser = matched
+            ? buildStudentAuthUser(matched)
+            : {
+                role: 'student',
+                name: authRes.user.fullName,
+                email: authRes.user.email,
+                title: authRes.user.studentCode
+                  ? `Sinh viên · ${authRes.user.studentCode}`
+                  : 'Sinh viên nội trú',
+                studentId: undefined,
+                avatarInitials: getInitials(authRes.user.fullName),
+              };
+          setPersisted((prev) => ({ ...prev, user: studentUser }));
+          setActivePage('dashboard');
+          setGlobalSearch('');
+          addToast({
+            type: 'success',
+            title: 'Đăng nhập thành công',
+            message: `Xin chào ${studentUser.name}.`,
+          });
+          return { ok: true };
+        }
+
+        // If the server explicitly rejected the password and it's NOT a demo student credential, return error
+        if (!authRes.invalidCredentials) {
+          return {
+            ok: false,
+            error: authRes.error ?? 'Không thể đăng nhập lúc này.',
+          };
+        }
+      }
+
+      // 2. Demo Student fallback ONLY (strictly NEVER grants Admin access)
+      if (ALLOW_STUDENT_PORTAL && password === 'sv2026@demo') {
+        const matchedStudent = data.students.find(
+          (s) =>
+            s.email.toLowerCase() === trimmedId.toLowerCase() ||
+            s.studentCode.toLowerCase() === trimmedId.toLowerCase()
+        );
+        if (matchedStudent) {
+          const studentUser = buildStudentAuthUser(matchedStudent);
+          setPersisted((prev) => ({ ...prev, user: studentUser }));
+          setActivePage('dashboard');
+          setGlobalSearch('');
+          addToast({
+            type: 'success',
+            title: 'Đăng nhập Cổng Sinh viên',
+            message: `Xin chào ${matchedStudent.fullName} (${matchedStudent.studentCode}).`,
+          });
+          return { ok: true };
+        }
+      }
+
+      return {
+        ok: false,
+        error: 'Email/mã sinh viên hoặc mật khẩu không chính xác.',
+      };
+    },
+    [addToast, buildStudentAuthUser, data.students]
+  );
+
+  const registerAccount = useCallback(
+    async (payload: {
+      fullName: string;
+      studentCode?: string;
+      className?: string;
+      phone?: string;
+      email: string;
+      password: string;
+    }): Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }> => {
+      if (!ALLOW_STUDENT_PORTAL) {
+        return {
+          ok: false,
+          error: 'Chức năng tạo tài khoản chỉ dành cho Sinh viên.',
+        };
+      }
+      const res = await registerStudentWithSupabase(payload);
+      if (!res.ok || !res.user) {
+        return { ok: false, error: res.error ?? 'Không thể tạo tài khoản.' };
+      }
+
+      if (!res.needsEmailConfirm) {
+        const matched = data.students.find(
+          (s) => s.email.toLowerCase() === res.user!.email.toLowerCase()
+        );
+        const studentUser: AuthUser = matched
+          ? buildStudentAuthUser(matched)
+          : {
+              role: 'student',
+              name: res.user.fullName,
+              email: res.user.email,
+              title: res.user.studentCode
+                ? `Sinh viên · ${res.user.studentCode}`
+                : 'Sinh viên nội trú',
+              studentId: undefined,
+              avatarInitials: getInitials(res.user.fullName),
+            };
+        setPersisted((prev) => ({ ...prev, user: studentUser }));
+        setActivePage('dashboard');
+        setGlobalSearch('');
+        addToast({
+          type: 'success',
+          title: 'Tạo tài khoản thành công',
+          message: `Chào mừng ${studentUser.name} đến với KTX SmartHub.`,
+        });
+      }
+      return { ok: true, needsEmailConfirm: res.needsEmailConfirm };
+    },
+    [addToast, buildStudentAuthUser, data.students]
+  );
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ.' };
+    }
+    return requestPasswordResetWithSupabase(trimmed);
+  }, []);
+
+  const updateUserPassword = useCallback(
+    async (newPassword: string) => {
+      if (newPassword.length < 6) {
+        return { ok: false, error: 'Mật khẩu mới cần tối thiểu 6 ký tự.' };
+      }
+      const res = await updatePasswordWithSupabase(newPassword);
+      if (!res.ok) return res;
+
+      setIsPasswordRecovery(false);
+      if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+
+      // Check whether the recovered account is Admin or Student and sign right in
+      const adminCheck = await verifyAdminSession();
+      if (adminCheck.ok && adminCheck.user && ALLOW_ADMIN_PORTAL) {
+        const adminUser: AuthUser = {
+          role: 'admin',
+          name: adminCheck.user.fullName,
+          email: adminCheck.user.email,
+          title: 'Ban Quản lý KTX',
+          avatarInitials: getInitials(adminCheck.user.fullName),
+        };
+        setPersisted((prev) => ({ ...prev, user: adminUser }));
+      }
+      addToast({
+        type: 'success',
+        title: 'Đã cập nhật mật khẩu',
+        message: 'Mật khẩu mới của bạn đã được lưu an toàn.',
+      });
+      return { ok: true };
+    },
+    [addToast]
+  );
 
   const loginAsAdmin = useCallback(
     async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
@@ -2526,6 +2772,12 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       addToast,
       removeToast,
 
+      isPasswordRecovery,
+      clearPasswordRecovery,
+      loginUnified,
+      registerAccount,
+      requestPasswordReset,
+      updateUserPassword,
       loginAsAdmin,
       loginAsStudent,
       switchRole,
@@ -2608,6 +2860,12 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toasts,
       addToast,
       removeToast,
+      isPasswordRecovery,
+      clearPasswordRecovery,
+      loginUnified,
+      registerAccount,
+      requestPasswordReset,
+      updateUserPassword,
       loginAsAdmin,
       loginAsStudent,
       switchRole,

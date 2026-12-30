@@ -1,23 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  ExternalLink,
+  CheckCircle2,
   Eye,
   EyeOff,
   GraduationCap,
+  KeyRound,
   Moon,
-  ShieldCheck,
   Sparkles,
   Sun,
+  UserPlus,
   Users,
 } from 'lucide-react';
-import {
-  SlidingTabs,
-  TRANSITION_ENTER,
-} from '../components/motion/MotionPrimitives';
+import { TRANSITION_ENTER } from '../components/motion/MotionPrimitives';
 import { Button } from '../components/ui';
 import { CtechLogo } from '../components/ui/CtechLogo';
 import { DormKeycard } from '../components/ui/DormKeycard';
@@ -74,7 +72,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const {
     theme,
     toggleTheme,
-    loginAsAdmin,
+    isPasswordRecovery,
+    clearPasswordRecovery,
+    loginUnified,
+    registerAccount,
+    requestPasswordReset,
+    updateUserPassword,
     loginAsStudent,
     buildings,
     rooms,
@@ -105,24 +108,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       ? initialRole
       : DEFAULT_PORTAL_ROLE;
 
-  const [selectedRole, setSelectedRole] = useState<UserRole>(resolvedInitialRole);
+  type AuthMode = 'login' | 'register' | 'forgot' | 'recovery';
+  const [authMode, setAuthMode] = useState<AuthMode>(() =>
+    isPasswordRecovery ? 'recovery' : 'login'
+  );
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
     demoStudents[0]?.id ?? 'st-01'
   );
-  const [identifier, setIdentifier] = useState<string>(
-    resolvedInitialRole === 'admin'
-      ? ''
-      : demoStudents[0]?.email ?? 'khang.tm.tt601@st.edu.vn'
-  );
-  const [password, setPassword] = useState<string>(
-    resolvedInitialRole === 'admin' ? '' : 'sv2026@demo'
-  );
+  const [identifier, setIdentifier] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [regFullName, setRegFullName] = useState<string>('');
+  const [regStudentCode, setRegStudentCode] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
+  const [successMessage, setSuccessMessage] = useState<string>('');
 
-  const showRoleTabs = ALLOW_ADMIN_PORTAL && ALLOW_STUDENT_PORTAL;
-  const isStudentMode = selectedRole === 'student';
+  // Unified Student-styled look; locked standalone Admin APK still uses Admin header accent
+  const isStudentMode = ACTIVE_PORTAL_MODE !== 'admin' && resolvedInitialRole !== 'admin' ? true : ALLOW_STUDENT_PORTAL;
+
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setAuthMode('recovery');
+      setError('');
+      setSuccessMessage('');
+      setPassword('');
+      setConfirmPassword('');
+    }
+  }, [isPasswordRecovery]);
 
   const leader = useMemo(
     () => TEAM_MEMBERS.find((member) => member.isLeader) ?? TEAM_MEMBERS[0],
@@ -150,41 +164,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     [students]
   );
 
-  useEffect(() => {
+  const switchAuthMode = (nextMode: AuthMode) => {
+    setAuthMode(nextMode);
     setError('');
-    if (selectedRole === 'admin') {
-      setIdentifier('');
-      setPassword('');
-    } else {
-      setIdentifier(activeDemoStudent?.email ?? 'khang.tm.tt601@st.edu.vn');
-      setPassword('sv2026@demo');
+    setSuccessMessage('');
+    if (nextMode !== 'recovery' && isPasswordRecovery) {
+      clearPasswordRecovery();
     }
-  }, [selectedRole, activeDemoStudent]);
+    if (nextMode === 'login') {
+      setConfirmPassword('');
+    } else if (nextMode === 'register' || nextMode === 'recovery') {
+      setPassword('');
+      setConfirmPassword('');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const trimmedId = identifier.trim();
+    setError('');
+    setSuccessMessage('');
 
-    if (!trimmedId) {
-      setError(
-        selectedRole === 'admin'
-          ? 'Nhập email Ban quản lý KTX'
-          : 'Nhập mã sinh viên hoặc email sinh viên'
-      );
-      return;
-    }
-
-    if (selectedRole === 'admin' && ALLOW_ADMIN_PORTAL) {
-      if (!password) {
-        setError('Vui lòng nhập mật khẩu Quản trị');
+    if (authMode === 'forgot') {
+      const trimmedEmail = identifier.trim();
+      if (!trimmedEmail || !trimmedEmail.includes('@')) {
+        setError('Vui lòng nhập địa chỉ email đã đăng ký.');
         return;
       }
-      setError('');
       setIsSubmitting(true);
       try {
-        const res = await loginAsAdmin(trimmedId, password);
+        const res = await requestPasswordReset(trimmedEmail);
         if (!res.ok) {
-          setError(res.error ?? 'Email hoặc mật khẩu Quản trị không chính xác.');
+          setError(res.error ?? 'Không thể gửi email đặt lại mật khẩu.');
+        } else {
+          setSuccessMessage(
+            'Đã gửi liên kết đặt lại mật khẩu tới email của bạn. Vui lòng kiểm tra hộp thư (kể cả mục Thư rác/Spam).'
+          );
         }
       } finally {
         setIsSubmitting(false);
@@ -192,27 +206,102 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    if (password.trim().length < 4) {
-      setError('Mật khẩu cần tối thiểu 4 ký tự');
+    if (authMode === 'recovery') {
+      if (password.length < 6) {
+        setError('Mật khẩu mới cần tối thiểu 6 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Mật khẩu xác nhận không khớp.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const res = await updateUserPassword(password);
+        if (!res.ok) {
+          setError(res.error ?? 'Không thể cập nhật mật khẩu.');
+        } else {
+          setSuccessMessage('Đã đổi mật khẩu thành công. Bạn có thể đăng nhập ngay.');
+          setAuthMode('login');
+          setPassword('');
+          setConfirmPassword('');
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
-    setError('');
-    if (ALLOW_STUDENT_PORTAL) {
-      const matchedStudent = students.find(
-        (s) =>
-          s.email.toLowerCase() === trimmedId.toLowerCase() ||
-          s.studentCode.toLowerCase() === trimmedId.toLowerCase()
-      );
-      loginAsStudent(matchedStudent?.id ?? activeDemoStudent?.id ?? 'st-01');
+    if (authMode === 'register') {
+      const trimmedName = regFullName.trim();
+      const trimmedEmail = identifier.trim();
+      if (!trimmedName) {
+        setError('Vui lòng nhập họ và tên.');
+        return;
+      }
+      if (!trimmedEmail || !trimmedEmail.includes('@')) {
+        setError('Vui lòng nhập địa chỉ email hợp lệ.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Mật khẩu cần tối thiểu 6 ký tự.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Mật khẩu xác nhận không khớp.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const res = await registerAccount({
+          fullName: trimmedName,
+          studentCode: regStudentCode.trim() || undefined,
+          email: trimmedEmail,
+          password,
+        });
+        if (!res.ok) {
+          setError(res.error ?? 'Không thể tạo tài khoản.');
+        } else if (res.needsEmailConfirm) {
+          setSuccessMessage(
+            'Đã tạo tài khoản! Vui lòng mở email để xác nhận trước khi đăng nhập.'
+          );
+          setAuthMode('login');
+          setPassword('');
+          setConfirmPassword('');
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Unified Login: supports BOTH registered/Admin email accounts AND demo student codes
+    const trimmedId = identifier.trim();
+    if (!trimmedId) {
+      setError('Vui lòng nhập email hoặc mã sinh viên.');
+      return;
+    }
+    if (!password) {
+      setError('Vui lòng nhập mật khẩu.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await loginUnified(trimmedId, password);
+      if (!res.ok) {
+        setError(res.error ?? 'Email/mã sinh viên hoặc mật khẩu không chính xác.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleInstantStudentDemo = (studentId: string) => {
     if (!ALLOW_STUDENT_PORTAL) return;
-    setSelectedRole('student');
-    setSelectedStudentId(studentId);
     setError('');
+    setSuccessMessage('');
+    setSelectedStudentId(studentId);
     loginAsStudent(studentId);
   };
 
@@ -348,18 +437,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         >
           <div className="max-w-xl space-y-3">
             <h1 className="text-4xl font-medium tracking-[-0.02em] leading-[1.12] text-[#111827] dark:text-[#eef0f5]">
-              {ACTIVE_PORTAL_MODE === 'admin'
+              {ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
                 ? 'Cổng Quản trị tập trung cho Ban Quản lý KTX'
-                : ACTIVE_PORTAL_MODE === 'student'
-                  ? 'Cổng Sinh viên nội trú KTX SmartHub'
-                  : 'Quản lý ký túc xá tách cổng cho Ban quản lý và sinh viên'}
+                : 'Cổng Sinh viên nội trú KTX SmartHub'}
             </h1>
             <p className="text-sm leading-relaxed text-[#4b5565] dark:text-[#a3a9b8]">
-              {ACTIVE_PORTAL_MODE === 'admin'
+              {ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
                 ? 'Điều phối sơ đồ phòng, duyệt hồ sơ nội trú, ghi điện nước, thu công nợ và xuất đủ 5 nhóm báo cáo quản trị trên hệ thống tập trung.'
-                : ACTIVE_PORTAL_MODE === 'student'
-                  ? 'Quét cổng điểm danh NFC/QR, thanh toán VietQR, theo dõi công nợ chia phòng, đặt máy giặt và khám phá mô hình KTX 3D trực tiếp.'
-                  : 'Hệ thống tách riêng Cổng Ban quản lý (/admin) và Cổng Sinh viên (/student), đồng bộ dữ liệu thời gian thực trên cả máy tính và điện thoại.'}
+                : 'Quét cổng điểm danh NFC/QR, thanh toán VietQR, theo dõi công nợ chia phòng, đặt máy giặt và khám phá mô hình KTX 3D trực tiếp.'}
             </p>
           </div>
 
@@ -506,63 +591,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-[#111827] dark:text-[#eef0f5]">
-                  {ACTIVE_PORTAL_MODE === 'admin'
-                    ? 'Đăng nhập Ban Quản lý'
-                    : ACTIVE_PORTAL_MODE === 'student'
-                      ? 'Đăng nhập Sinh viên'
-                      : 'Đăng nhập hệ thống'}
+                  {authMode === 'register'
+                    ? 'Tạo tài khoản'
+                    : authMode === 'forgot'
+                      ? 'Quên mật khẩu'
+                      : authMode === 'recovery'
+                        ? 'Đặt lại mật khẩu mới'
+                        : ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
+                          ? 'Đăng nhập Ban Quản lý'
+                          : 'Đăng nhập Sinh viên'}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#4b5565] dark:text-[#a3a9b8]">
-                  {ACTIVE_PORTAL_MODE === 'admin'
-                    ? 'Tài khoản quản trị vận hành & báo cáo KTX'
-                    : ACTIVE_PORTAL_MODE === 'student'
-                      ? 'Chọn nhanh tài khoản mẫu hoặc nhập MSSV'
-                      : 'Chọn vai trò kiểm thử hoặc mở từng cổng riêng'}
+                  {authMode === 'register'
+                    ? 'Đăng ký tài khoản mới để sử dụng KTX SmartHub'
+                    : authMode === 'forgot'
+                      ? 'Nhập email để nhận liên kết đặt lại mật khẩu'
+                      : authMode === 'recovery'
+                        ? 'Nhập mật khẩu mới tối thiểu 6 ký tự'
+                        : ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
+                          ? 'Xác thực tài khoản quản trị KTX'
+                          : 'Nhập email hoặc mã sinh viên để tiếp tục'}
                 </p>
               </div>
-              {!showRoleTabs && (
-                <span
-                  className={cn(
-                    'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold',
-                    ACTIVE_PORTAL_MODE === 'admin'
-                      ? 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
-                      : 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
-                  )}
-                >
-                  {PORTAL_BRAND.shortBadge}
-                </span>
-              )}
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold',
+                  ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
+                    ? 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
+                    : 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200'
+                )}
+              >
+                {PORTAL_BRAND.shortBadge}
+              </span>
             </div>
 
-            {/* Segmented Role Control (ONLY when running dual web mode) */}
-            {showRoleTabs && (
-              <div className="mt-5">
-                <SlidingTabs
-                  layoutId="login-role-tab"
-                  activeTab={selectedRole}
-                  onChange={(role) => {
-                    setSelectedRole(role);
-                    setError('');
-                  }}
-                  className="grid w-full grid-cols-2"
-                  tabs={[
-                    {
-                      id: 'admin',
-                      label: 'Ban quản lý',
-                      icon: <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />,
-                    },
-                    {
-                      id: 'student',
-                      label: 'Sinh viên',
-                      icon: <GraduationCap className="h-4 w-4" strokeWidth={1.5} />,
-                    },
-                  ]}
-                />
-              </div>
-            )}
-
-            {/* Demo Student Picker */}
-            {selectedRole === 'student' && ALLOW_STUDENT_PORTAL && demoStudents.length > 0 && (
+            {/* Quick Demo Student Picker (Login mode only, when Student portal enabled) */}
+            {authMode === 'login' && ALLOW_STUDENT_PORTAL && demoStudents.length > 0 && (
               <div className="mt-4 space-y-1.5 rounded-2xl border border-[#111827]/[0.08] bg-[#f4f7fd] p-2.5 dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020]">
                 <p className="px-1.5 text-[11px] font-medium text-[#64748b] dark:text-[#8fa0bd]">
                   Chạm để vào nhanh tài khoản sinh viên mẫu
@@ -613,143 +677,251 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             )}
 
-            {/* Login Form */}
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="login-identifier"
-                  className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
-                >
-                  {selectedRole === 'admin' ? 'Email Ban quản lý' : 'Email hoặc mã sinh viên'}
-                </label>
-                <input
-                  id="login-identifier"
-                  type="text"
-                  value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                    if (error) setError('');
-                  }}
-                  placeholder={
-                    selectedRole === 'admin' ? 'admin@example.com' : 'TT601001'
-                  }
-                  autoComplete={selectedRole === 'admin' ? 'username' : 'off'}
-                  className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
-                  >
-                    Mật khẩu
-                  </label>
-                  <span className="text-[11px] text-[#6b7487] dark:text-[#7a8296]">
-                    {selectedRole === 'admin'
-                      ? 'Xác thực bảo mật qua máy chủ'
-                      : 'Điền sẵn để demo'}
-                  </span>
-                </div>
-                <div className="relative">
-                  <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (error) setError('');
-                    }}
-                    placeholder={
-                      selectedRole === 'admin'
-                        ? 'Nhập mật khẩu Quản trị viên'
-                        : 'Mật khẩu'
-                    }
-                    autoComplete={selectedRole === 'admin' ? 'current-password' : 'off'}
-                    className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] pl-3.5 pr-10 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6b7487] hover:text-[#111827] dark:text-[#7a8296] dark:hover:text-[#eef0f5]"
-                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" strokeWidth={1.5} />
-                    ) : (
-                      <Eye className="h-4 w-4" strokeWidth={1.5} />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-[#dc2626]/20 bg-[#dc2626]/[0.06] px-3 py-2 text-xs text-[#b91c1c] dark:border-[#e5484d]/30 dark:bg-[#e5484d]/10 dark:text-[#e5484d]"
-                >
-                  {error}
-                </div>
-              )}
-
-              <Button
-                type="submit"
-                variant="primary"
-                size="lg"
-                disabled={isSubmitting}
-                className={cn(
-                  'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98] disabled:opacity-60',
-                  isStudentMode
-                    ? 'bg-gradient-to-r from-[#2563eb] via-[#1d4ed8] to-[#0284c7] hover:opacity-95'
-                    : 'bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1d4ed8] hover:opacity-95'
-                )}
-                icon={<ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
+            {/* Unified Auth Form (Login / Register / Forgot / Recovery) */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.form
+                key={authMode}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                onSubmit={handleSubmit}
+                className="mt-5 space-y-3.5"
               >
-                {selectedRole === 'admin'
-                  ? isSubmitting
-                    ? 'Đang xác thực Quản trị...'
-                    : 'Đăng nhập Ban Quản lý KTX'
-                  : `Vào Cổng Sinh viên (${activeDemoStudent?.studentCode ?? 'TT601001'})`}
-              </Button>
-            </form>
+                {authMode === 'register' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label
+                        htmlFor="reg-fullname"
+                        className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                      >
+                        Họ và tên
+                      </label>
+                      <input
+                        id="reg-fullname"
+                        type="text"
+                        value={regFullName}
+                        onChange={(e) => {
+                          setRegFullName(e.target.value);
+                          if (error) setError('');
+                        }}
+                        placeholder="Nguyễn Văn An"
+                        className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label
+                        htmlFor="reg-student-code"
+                        className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                      >
+                        Mã sinh viên <span className="font-normal text-[#6b7487]">(tùy chọn)</span>
+                      </label>
+                      <input
+                        id="reg-student-code"
+                        type="text"
+                        value={regStudentCode}
+                        onChange={(e) => setRegStudentCode(e.target.value)}
+                        placeholder="TT601025"
+                        className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                      />
+                    </div>
+                  </div>
+                )}
 
-            {/* Web Dedicated Portal URL Links (hidden in locked standalone builds/APKs) */}
-            {!IS_PORTAL_BUILD_LOCKED && (
-              <div className="mt-5 border-t border-[#111827]/[0.07] pt-4 dark:border-[#eef0f5]/[0.08]">
-                <p className="mb-2 text-[11px] font-medium text-[#6b7487] dark:text-[#7a8296]">
-                  Mở đường dẫn tách cổng độc lập (Web):
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href="/admin"
-                    className={cn(
-                      'inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors',
-                      ACTIVE_PORTAL_MODE === 'admin'
-                        ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-                        : 'border-[#111827]/[0.08] bg-[#f8fafc] text-[#334155] hover:bg-[#eef2ff] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020] dark:text-[#cbd5e1]'
-                    )}
+                {authMode !== 'recovery' && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="login-identifier"
+                      className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                    >
+                      {authMode === 'login'
+                        ? ALLOW_STUDENT_PORTAL
+                          ? 'Email hoặc mã sinh viên'
+                          : 'Email Ban quản lý'
+                        : 'Email'}
+                    </label>
+                    <input
+                      id="login-identifier"
+                      type={authMode === 'login' ? 'text' : 'email'}
+                      value={identifier}
+                      onChange={(e) => {
+                        setIdentifier(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={
+                        authMode === 'login' && ALLOW_STUDENT_PORTAL
+                          ? 'email@example.com hoặc TT601001'
+                          : 'email@example.com'
+                      }
+                      autoComplete="username"
+                      className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                    />
+                  </div>
+                )}
+
+                {authMode !== 'forgot' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="login-password"
+                        className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                      >
+                        {authMode === 'recovery' ? 'Mật khẩu mới' : 'Mật khẩu'}
+                      </label>
+                      {authMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => switchAuthMode('forgot')}
+                          className="text-[11px] font-medium text-[#1d4ed8] hover:underline dark:text-[#7dd3fc]"
+                        >
+                          Quên mật khẩu?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (error) setError('');
+                        }}
+                        placeholder={
+                          authMode === 'register' || authMode === 'recovery'
+                            ? 'Tối thiểu 6 ký tự'
+                            : 'Nhập mật khẩu'
+                        }
+                        autoComplete={
+                          authMode === 'login' ? 'current-password' : 'new-password'
+                        }
+                        className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] pl-3.5 pr-10 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6b7487] hover:text-[#111827] dark:text-[#7a8296] dark:hover:text-[#eef0f5]"
+                        aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" strokeWidth={1.5} />
+                        ) : (
+                          <Eye className="h-4 w-4" strokeWidth={1.5} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(authMode === 'register' || authMode === 'recovery') && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="login-confirm-password"
+                      className="block text-xs font-medium text-[#4b5565] dark:text-[#a3a9b8]"
+                    >
+                      Xác nhận mật khẩu
+                    </label>
+                    <input
+                      id="login-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder="Nhập lại mật khẩu"
+                      autoComplete="new-password"
+                      className="h-11 w-full rounded-xl border border-[#111827]/[0.12] bg-[#f8fafc] px-3.5 text-sm text-[#111827] placeholder:text-[#6b7487] transition-colors duration-150 focus:border-[#1d4ed8] focus:bg-white focus:outline-none dark:border-[#eef0f5]/[0.12] dark:bg-[#0b1020] dark:text-[#eef0f5] dark:focus:border-[#60a5fa]"
+                    />
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[#dc2626]/20 bg-[#dc2626]/[0.06] px-3 py-2 text-xs text-[#b91c1c] dark:border-[#e5484d]/30 dark:bg-[#e5484d]/10 dark:text-[#e5484d]"
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>/admin</span>
-                    <ExternalLink className="h-3 w-3 opacity-60" />
-                  </a>
-                  <a
-                    href="/student"
-                    className={cn(
-                      'inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors',
-                      ACTIVE_PORTAL_MODE === 'student'
-                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                        : 'border-[#111827]/[0.08] bg-[#f8fafc] text-[#334155] hover:bg-[#f0f9ff] dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020] dark:text-[#cbd5e1]'
-                    )}
+                    {error}
+                  </div>
+                )}
+
+                {successMessage && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200"
                   >
-                    <GraduationCap className="h-3.5 w-3.5" />
-                    <span>/student</span>
-                    <ExternalLink className="h-3 w-3 opacity-60" />
-                  </a>
-                </div>
-              </div>
-            )}
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>{successMessage}</span>
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  disabled={isSubmitting}
+                  className={cn(
+                    'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98] disabled:opacity-60',
+                    ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
+                      ? 'bg-gradient-to-r from-[#1e1b4b] via-[#312e81] to-[#1d4ed8] hover:opacity-95'
+                      : 'bg-gradient-to-r from-[#2563eb] via-[#1d4ed8] to-[#0284c7] hover:opacity-95'
+                  )}
+                  icon={
+                    authMode === 'register' ? (
+                      <UserPlus className="h-4 w-4" strokeWidth={1.8} />
+                    ) : authMode === 'forgot' || authMode === 'recovery' ? (
+                      <KeyRound className="h-4 w-4" strokeWidth={1.8} />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" strokeWidth={1.8} />
+                    )
+                  }
+                >
+                  {isSubmitting
+                    ? 'Đang xử lý...'
+                    : authMode === 'register'
+                      ? 'Tạo tài khoản'
+                      : authMode === 'forgot'
+                        ? 'Gửi liên kết đặt lại mật khẩu'
+                        : authMode === 'recovery'
+                          ? 'Cập nhật mật khẩu'
+                          : 'Đăng nhập'}
+                </Button>
+              </motion.form>
+            </AnimatePresence>
+
+            {/* Footer Auth Actions (Create Account / Back to Login) */}
+            <div className="mt-4 flex items-center justify-center gap-1.5 border-t border-[#111827]/[0.07] pt-3.5 text-xs dark:border-[#eef0f5]/[0.08]">
+              {authMode === 'login' ? (
+                ALLOW_STUDENT_PORTAL ? (
+                  <>
+                    <span className="text-[#6b7487] dark:text-[#7a8296]">
+                      Chưa có tài khoản?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => switchAuthMode('register')}
+                      className="inline-flex items-center gap-1 font-semibold text-[#1d4ed8] hover:underline dark:text-[#7dd3fc]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" strokeWidth={1.8} />
+                      <span>Tạo tài khoản</span>
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-[#6b7487] dark:text-[#7a8296]">
+                    Đăng nhập bảo mật bằng tài khoản được cấp
+                  </span>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#1d4ed8] hover:underline dark:text-[#7dd3fc]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+                  <span>Quay lại đăng nhập</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Compact Mobile Academic Credit Card (< lg) */}

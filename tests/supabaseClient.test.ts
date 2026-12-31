@@ -4,6 +4,8 @@ const mockState = vi.hoisted(() => {
   const client = {
     auth: {
       signInWithPassword: vi.fn(),
+      signInWithOAuth: vi.fn(async () => ({ error: null })),
+      resend: vi.fn(async () => ({ error: null })),
       signOut: vi.fn(async () => ({ error: null })),
       getSession: vi.fn(),
       signUp: vi.fn(),
@@ -56,6 +58,34 @@ describe('supabaseClient (mocked auth & storage)', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('checks Google availability and redirects to this site', async () => {
+    const mod = await import('../src/lib/supabaseClient');
+    mod.saveRuntimeSupabaseConfig('https://mock.supabase.co', 'mock-key');
+    const providers = await import('../src/lib/authProviders');
+    const signal = new AbortController().signal;
+    for (const google of [false, true]) {
+      vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ external: { google } }) }));
+      expect(await providers.googleAvailable(signal)).toBe(google);
+    }
+    await providers.startGoogle();
+    expect(mockState.client.auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google', options: expect.objectContaining({ redirectTo: 'https://ktx.example.edu.vn/' }),
+    });
+  });
+
+  it('passes a challenge to resend and translates quota errors', async () => {
+    const mod = await import('../src/lib/supabaseClient');
+    mod.saveRuntimeSupabaseConfig('https://mock.supabase.co', 'mock-key');
+    const { resendConfirmation } = await import('../src/lib/authProviders');
+    await resendConfirmation(' test@example.com ', 'challenge');
+    expect(mockState.client.auth.resend).toHaveBeenCalledWith({
+      type: 'signup', email: 'test@example.com', options: expect.objectContaining({ captchaToken: 'challenge' }),
+    });
+    const { authProblem } = await import('../src/lib/authProblem');
+    expect(authProblem({ code: 'over_email_send_rate_limit', status: 429 })).toContain('giới hạn gửi email');
+    expect(authProblem({ status: 429 })).toContain('Quá nhiều');
   });
 
   function mockAdminLookup(row: { user_id: string; email: string; full_name: string } | null, error: unknown = null) {

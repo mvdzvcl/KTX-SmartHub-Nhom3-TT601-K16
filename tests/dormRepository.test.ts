@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   fetchAllFromSupabase,
+  fetchCatalogue,
   seedSupabaseDatabase,
   SUPABASE_TABLES,
   syncBundleDiffToSupabase,
@@ -33,12 +34,13 @@ function createMockSupabase(options?: {
       return {
         select() {
           return {
-            async order() {
+            order() { return this; },
+            async range(from: number, to: number) {
               ops.push({ op: 'select', table });
               if (options?.failOp === 'select' && options?.failTable === table) {
                 return { data: null, error: { message: options.failMessage ?? 'select failed' } };
               }
-              return { data: store[table] ?? [], error: null };
+              return { data: (store[table] ?? []).slice(from, to + 1), error: null };
             },
           };
         },
@@ -221,6 +223,21 @@ function makeSampleBundle(): MockDataBundle {
 }
 
 describe('dormRepository (mocked Supabase client)', () => {
+  it('reads more than 1000 rows across ranges', async () => {
+    const buildings = Array.from({ length: 1011 }, (_, n) => ({ id: String(n), code: String(n) }));
+    const { client } = createMockSupabase({ seedTables: { buildings } });
+    const { bundle } = await fetchAllFromSupabase(client);
+    expect(bundle.buildings.map(b => b.id)).toEqual(buildings.map(b => b.id));
+  });
+
+  it('retries failed catalogue requests and shares concurrent reads', async () => {
+    let calls = 0;
+    const client = { rpc: async () => ++calls === 1 ? { error: {} } :
+      { data: { rooms: [], buildings: [] } } } as unknown as SupabaseClient;
+    await expect(fetchCatalogue(client)).rejects.toThrow();
+    await Promise.all([fetchCatalogue(client), fetchCatalogue(client)]);
+    expect(calls).toBe(2);
+  });
   it('registers all 19 expected tables', () => {
     expect(SUPABASE_TABLES).toHaveLength(19);
     expect(SUPABASE_TABLES).toContain('buildings');

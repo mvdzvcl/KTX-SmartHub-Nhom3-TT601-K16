@@ -1,3 +1,6 @@
+import { AuthChallenge } from '../components/ui/AuthChallenge';
+import { googleAvailable, resendConfirmation, startGoogle, turnstileKey } from '../lib/authProviders';
+import { authProblem } from '../lib/authProblem';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -123,6 +126,64 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
+  const [google, setGoogle] = useState(false);
+  const [captcha, setCaptcha] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const challenge = !!turnstileKey && dbSource !== 'none' && authMode !== 'recovery';
+  const mailMode = authMode === 'forgot' || authMode === 'register';
+  const waitKey = 'ktx-mail-wait';
+  const [deadline, setDeadline] = useState(() => {
+    try { return Math.min(Number(localStorage.getItem(waitKey)) || 0, Date.now() + 60000); }
+    catch { return 0; }
+  });
+  const [now, setNow] = useState(Date.now);
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const busy = isSubmitting || (challenge && !captcha);
+  function pauseMail() {
+    const time = Date.now();
+    setNow(time);
+    setDeadline(time + 60000);
+    try { localStorage.setItem(waitKey, String(time + 60000)); } catch { /* private browsing */ }
+  }
+  function finishRequest() {
+    setIsSubmitting(false);
+    setCaptcha('');
+    setAttempt(n => n + 1);
+  }
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= deadline) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deadline]);
+  useEffect(() => {
+    setGoogle(false);
+    if (dbSource === 'none' || ACTIVE_PORTAL_MODE !== 'all') return;
+    const controller = new AbortController();
+    googleAvailable(controller.signal).then(enabled => {
+      if (!controller.signal.aborted) setGoogle(enabled);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [dbSource]);
+  async function resendEmail() {
+    if (busy || seconds) return;
+    setIsSubmitting(true);
+    setSuccessMessage('');
+    setError('');
+    try {
+      const problem = await resendConfirmation(identifier, captcha);
+      if (problem) {
+        if (problem.status === 429 || problem.code?.includes('rate_limit')) pauseMail();
+        setError(authProblem(problem) ?? 'Không thể gửi lại thư. Hãy kiểm tra địa chỉ email.');
+      } else {
+        pauseMail();
+        setSuccessMessage('Nếu tài khoản cần xác nhận, hãy kiểm tra hộp thư và mục thư rác.');
+      }
+    } catch { setError('Không kết nối được máy chủ gửi thư.'); }
+    finally { finishRequest(); }
+  }
   const [successMessage, setSuccessMessage] = useState<string>('');
 
   // Unified Student-styled look; locked standalone Admin APK still uses Admin header accent
@@ -181,7 +242,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (busy || (mailMode && seconds)) return;
     setError('');
     setSuccessMessage('');
 
@@ -193,7 +254,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
       setIsSubmitting(true);
       try {
-        const res = await requestPasswordReset(trimmedEmail);
+        const res = await requestPasswordReset(trimmedEmail, captcha);
+        if (res.ok || /giới hạn|quá nhiều|quá nhanh/i.test(res.error ?? '')) pauseMail();
         if (!res.ok) {
           setError(res.error ?? 'Không thể gửi email đặt lại mật khẩu.');
         } else {
@@ -202,7 +264,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           );
         }
       } finally {
-        setIsSubmitting(false);
+        finishRequest();
       }
       return;
     }
@@ -228,7 +290,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           setConfirmPassword('');
         }
       } finally {
-        setIsSubmitting(false);
+        finishRequest();
       }
       return;
     }
@@ -255,14 +317,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setIsSubmitting(true);
       try {
         const res = await registerAccount({
+          captchaToken: captcha,
           fullName: trimmedName,
           studentCode: regStudentCode.trim() || undefined,
           email: trimmedEmail,
           password,
         });
         if (!res.ok) {
+          if (/giới hạn|quá nhiều|quá nhanh/i.test(res.error ?? '')) pauseMail();
           setError(res.error ?? 'Không thể tạo tài khoản.');
         } else if (res.needsEmailConfirm) {
+          pauseMail();
           setSuccessMessage(
             'Đã tạo tài khoản! Vui lòng mở email để xác nhận trước khi đăng nhập.'
           );
@@ -271,7 +336,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           setConfirmPassword('');
         }
       } finally {
-        setIsSubmitting(false);
+        finishRequest();
       }
       return;
     }
@@ -289,12 +354,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await loginUnified(trimmedId, password);
+      const res = await loginUnified(trimmedId, password, captcha);
       if (!res.ok) {
         setError(res.error ?? 'Email/mã sinh viên hoặc mật khẩu không chính xác.');
       }
     } finally {
-      setIsSubmitting(false);
+      finishRequest();
     }
   };
 
@@ -837,6 +902,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   </div>
                 )}
 
+                {challenge && <AuthChallenge key={authMode + attempt} onToken={setCaptcha} />}
+                {seconds > 0 && (mailMode || authMode === 'login') && (
+                  <p role="status" className="text-sm text-slate-600">Chờ {seconds}s để gửi thư tiếp. Hạn mức máy chủ có thể kéo dài hơn.</p>
+                )}
                 {error && (
                   <div
                     role="alert"
@@ -860,7 +929,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   type="submit"
                   variant="primary"
                   size="lg"
-                  disabled={isSubmitting}
+                  disabled={busy || (mailMode && seconds > 0)}
                   className={cn(
                     'w-full justify-center rounded-xl py-3 text-sm font-semibold shadow-md active:scale-[0.98] disabled:opacity-60',
                     ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
@@ -887,6 +956,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           ? 'Cập nhật mật khẩu'
                           : 'Đăng nhập'}
                 </Button>
+                {authMode === 'login' && dbSource !== 'none' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(identifier.trim()) && (
+                  <button type="button" disabled={busy || seconds > 0} onClick={resendEmail}
+                    className="w-full text-sm font-medium text-blue-700 disabled:opacity-50">Gửi lại email xác nhận</button>
+                )}
+                {google && (authMode === 'login' || authMode === 'register') && (
+                  <button type="button" disabled={isSubmitting} className="w-full rounded-xl border border-slate-300 bg-white py-3 font-semibold text-slate-800 hover:bg-slate-50"
+                    onClick={async () => {
+                      setIsSubmitting(true);
+                      try { await startGoogle(); }
+                      catch { setError('Không thể mở đăng nhập Google. Vui lòng thử lại.'); }
+                      finally { setIsSubmitting(false); }
+                    }}>Tiếp tục với Google</button>
+                )}
               </motion.form>
             </AnimatePresence>
 

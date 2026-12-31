@@ -360,7 +360,23 @@ const mapRoomFromDb = (row: RowRecord): Room => ({
   note: row.note ? String(row.note) : undefined,
 });
 
-export async function fetchCatalogue(client: SupabaseClient) {
+const catalogueCache = new WeakMap<SupabaseClient, {
+  until: number;
+  result: ReturnType<typeof readCatalogue>;
+}>();
+
+export function fetchCatalogue(client: SupabaseClient) {
+  const cached = catalogueCache.get(client);
+  if (cached && cached.until > Date.now()) return cached.result;
+  const result = readCatalogue(client).catch(error => {
+    if (catalogueCache.get(client)?.result === result) catalogueCache.delete(client);
+    throw error;
+  });
+  catalogueCache.set(client, { until: Date.now() + 20000, result });
+  return result;
+}
+
+async function readCatalogue(client: SupabaseClient) {
   const { data, error } = await client.rpc('dorm_catalogue');
   if (error || !Array.isArray(data?.rooms) || !Array.isArray(data?.buildings)) {
     throw new Error('Không tải được danh mục phòng. Kiểm tra cập nhật SQL 20261231.');
@@ -599,6 +615,32 @@ const mapRoomIotStateFromDb = (row: RowRecord): RoomIotState => ({
 
 /* ======================== FETCH ALL ======================== */
 
+async function readPages(client: SupabaseClient, table: string, column: string, ascending: boolean) {
+  const rows: RowRecord[] = [];
+  const primary = table === 'revenue_history' ? 'month' : table === 'room_iot_states' ? 'room_id' : 'id';
+  const size = 500;
+  for (;;) {
+    const query = client.from(table).select('*').order(column, { ascending });
+    if (primary !== column) query.order(primary, { ascending: true });
+    const { data, error } = await query.range(rows.length, rows.length + size - 1);
+    if (error) return { data: null, error };
+    rows.push(...data);
+    if (data.length < size) return { data: rows, error: null };
+  }
+}
+
+async function readTables(tasks: Array<() => ReturnType<typeof readPages>>) {
+  const results: Awaited<ReturnType<typeof readPages>>[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    while (next < tasks.length) {
+      const index = next++;
+      results[index] = await tasks[index]();
+    }
+  }));
+  return results;
+}
+
 export async function fetchAllFromSupabase(client: SupabaseClient): Promise<{
   bundle: MockDataBundle;
   isEmpty: boolean;
@@ -623,26 +665,26 @@ export async function fetchAllFromSupabase(client: SupabaseClient): Promise<{
     marketRes,
     roomNotesRes,
     roomIotRes,
-  ] = await Promise.all([
-    client.from('buildings').select('*').order('code', { ascending: true }),
-    client.from('rooms').select('*').order('code', { ascending: true }),
-    client.from('students').select('*').order('created_at', { ascending: false }),
-    client.from('registrations').select('*').order('submitted_at', { ascending: false }),
-    client.from('contracts').select('*').order('created_at', { ascending: false }),
-    client.from('utility_readings').select('*').order('recorded_at', { ascending: false }),
-    client.from('invoices').select('*').order('month', { ascending: false }),
-    client.from('maintenance_requests').select('*').order('created_at', { ascending: false }),
-    client.from('violations').select('*').order('date', { ascending: false }),
-    client.from('announcements').select('*').order('created_at', { ascending: false }),
-    client.from('notifications').select('*').order('created_at', { ascending: false }),
-    client.from('revenue_history').select('*').order('sort_order', { ascending: true }),
-    client.from('gate_checkins').select('*').order('timestamp', { ascending: false }),
-    client.from('pass_requests').select('*').order('created_at', { ascending: false }),
-    client.from('laundry_machines').select('*').order('id', { ascending: true }),
-    client.from('facility_bookings').select('*').order('id', { ascending: true }),
-    client.from('market_posts').select('*').order('id', { ascending: false }),
-    client.from('room_notes').select('*').order('created_at', { ascending: false }),
-    client.from('room_iot_states').select('*').order('room_id', { ascending: true }),
+  ] = await readTables([
+    () => readPages(client, 'buildings', 'code', true),
+    () => readPages(client, 'rooms', 'code', true),
+    () => readPages(client, 'students', 'created_at', false),
+    () => readPages(client, 'registrations', 'submitted_at', false),
+    () => readPages(client, 'contracts', 'created_at', false),
+    () => readPages(client, 'utility_readings', 'recorded_at', false),
+    () => readPages(client, 'invoices', 'month', false),
+    () => readPages(client, 'maintenance_requests', 'created_at', false),
+    () => readPages(client, 'violations', 'date', false),
+    () => readPages(client, 'announcements', 'created_at', false),
+    () => readPages(client, 'notifications', 'created_at', false),
+    () => readPages(client, 'revenue_history', 'sort_order', true),
+    () => readPages(client, 'gate_checkins', 'timestamp', false),
+    () => readPages(client, 'pass_requests', 'created_at', false),
+    () => readPages(client, 'laundry_machines', 'id', true),
+    () => readPages(client, 'facility_bookings', 'id', true),
+    () => readPages(client, 'market_posts', 'id', false),
+    () => readPages(client, 'room_notes', 'created_at', false),
+    () => readPages(client, 'room_iot_states', 'room_id', true),
   ]);
 
   const errors = [

@@ -20,6 +20,7 @@ import {
   StaggerGroup,
   StaggerItem,
 } from '../components/motion/MotionPrimitives';
+import { ServerHealth } from '../components/admin/ServerHealth';
 import { AdminMobileCockpit } from '../components/admin/AdminMobileCockpit';
 
 const LazyStudentDashboardView =
@@ -283,6 +284,7 @@ export const DashboardPage: React.FC = () => {
   // =========================================================================
   return (
     <>
+      {user?.role === 'admin' && <ServerHealth />}
       <AdminMobileCockpit
         monthText={monthText}
         yearText={yearText}

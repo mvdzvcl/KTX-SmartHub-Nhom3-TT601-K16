@@ -288,9 +288,10 @@ export interface DormContextValue {
   clearPasswordRecovery: () => void;
   loginUnified: (
     identifier: string,
-    password: string
+    password: string, captchaToken?: string
   ) => Promise<{ ok: boolean; error?: string }>;
   registerAccount: (payload: {
+    captchaToken?: string;
     fullName: string;
     studentCode?: string;
     className?: string;
@@ -298,7 +299,7 @@ export interface DormContextValue {
     email: string;
     password: string;
   }) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
-  requestPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<{ ok: boolean; error?: string }>;
   updateUserPassword: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsAdmin: (
     email: string,
@@ -732,7 +733,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const loginUnified = useCallback(
-    async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    async (identifier: string, password: string, captchaToken?: string): Promise<{ ok: boolean; error?: string }> => {
       const trimmedId = identifier.trim();
       if (!trimmedId || !password) {
         return {
@@ -743,7 +744,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // 1. Real server-side authentication for any email (handles BOTH Admin & registered Students)
       if (trimmedId.includes('@')) {
-        const authRes = await signInUnifiedWithSupabase(trimmedId, password);
+        const authRes = await signInUnifiedWithSupabase(trimmedId, password, captchaToken);
         if (authRes.ok && authRes.user) {
           if (authRes.role === 'admin') {
             if (!ALLOW_ADMIN_PORTAL) {
@@ -845,6 +846,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const registerAccount = useCallback(
     async (payload: {
+      captchaToken?: string;
       fullName: string;
       studentCode?: string;
       className?: string;
@@ -902,12 +904,12 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [addToast, buildStudentAuthUser, data.students]
   );
 
-  const requestPasswordReset = useCallback(async (email: string) => {
+  const requestPasswordReset = useCallback(async (email: string, captchaToken?: string) => {
     const trimmed = email.trim();
     if (!isValidEmail(trimmed)) {
       return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ.' };
     }
-    return requestPasswordResetWithSupabase(trimmed);
+    return requestPasswordResetWithSupabase(trimmed, captchaToken);
   }, []);
 
   const updateUserPassword = useCallback(

@@ -1,3 +1,4 @@
+import { authProblem } from './authProblem';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const RUNTIME_CONFIG_KEY = 'ktx_tt601_k16_supabase_cfg_v1';
@@ -406,7 +407,8 @@ export interface RegisterAuthResult {
 
 export async function signInUnifiedWithSupabase(
   email: string,
-  password: string
+  password: string,
+  captchaToken?: string
 ): Promise<UnifiedAuthResult> {
   const client = getSupabaseClient();
   if (!client) {
@@ -420,9 +422,11 @@ export async function signInUnifiedWithSupabase(
     const { data, error } = await client.auth.signInWithPassword({
       email: email.trim(),
       password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
     });
 
     if (error || !data.user) {
+      if (error && authProblem(error)) return { ok: false, error: authProblem(error) };
       const msg = (error?.message ?? '').toLowerCase();
       const isInvalid =
         msg.includes('invalid login credentials') || msg.includes('invalid');
@@ -495,6 +499,7 @@ export async function signInUnifiedWithSupabase(
 }
 
 export async function registerStudentWithSupabase(payload: {
+  captchaToken?: string;
   email: string;
   password: string;
   fullName: string;
@@ -520,6 +525,7 @@ export async function registerStudentWithSupabase(payload: {
       password: payload.password,
       options: {
         emailRedirectTo,
+        captchaToken: payload.captchaToken,
         data: {
           full_name: payload.fullName.trim(),
           student_code: payload.studentCode?.trim() ?? '',
@@ -533,13 +539,13 @@ export async function registerStudentWithSupabase(payload: {
       const msg = (error?.message ?? '').toLowerCase();
       return {
         ok: false,
-        error: msg.includes('already registered') || msg.includes('already exists')
+        error: authProblem(error ?? {}) ?? (msg.includes('already registered') || msg.includes('already exists')
           ? 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc bấm Quên mật khẩu.'
           : msg.includes('password')
             ? 'Mật khẩu cần tối thiểu 6 ký tự.'
             : msg.includes('rate limit')
               ? 'Gửi yêu cầu quá nhanh, vui lòng thử lại sau ít phút.'
-              : 'Không thể tạo tài khoản. Vui lòng kiểm tra thông tin và thử lại.',
+              : 'Không thể tạo tài khoản. Vui lòng kiểm tra thông tin và thử lại.'),
       };
     }
 
@@ -567,7 +573,7 @@ export async function registerStudentWithSupabase(payload: {
 }
 
 export async function requestPasswordResetWithSupabase(
-  email: string
+  email: string, captchaToken?: string
 ): Promise<{ ok: boolean; error?: string }> {
   const client = getSupabaseClient();
   if (!client) {
@@ -582,9 +588,10 @@ export async function requestPasswordResetWithSupabase(
       import.meta.env.BASE_URL
     );
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo,
+      redirectTo, captchaToken,
     });
     if (error) {
+      if (authProblem(error)) return { ok: false, error: authProblem(error) };
       const msg = (error.message ?? '').toLowerCase();
       return {
         ok: false,

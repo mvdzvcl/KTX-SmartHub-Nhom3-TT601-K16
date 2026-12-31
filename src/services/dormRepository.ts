@@ -128,7 +128,7 @@ const mapStudentToDb = (s: Student): RowRecord => ({
   created_at: s.createdAt,
 });
 
-const mapRegistrationToDb = (r: RegistrationApplication): RowRecord => ({
+export const mapRegistrationToDb = (r: RegistrationApplication): RowRecord => ({
   id: r.id,
   student_code: r.studentCode,
   full_name: r.fullName,
@@ -160,6 +160,7 @@ const mapContractToDb = (c: Contract): RowRecord => ({
   status: c.status,
   created_at: c.createdAt,
   termination_note: c.terminationNote ?? null,
+  transfers: c.transfers ?? [],
 });
 
 const mapUtilityToDb = (u: UtilityReading): RowRecord => ({
@@ -359,6 +360,18 @@ const mapRoomFromDb = (row: RowRecord): Room => ({
   note: row.note ? String(row.note) : undefined,
 });
 
+export async function fetchCatalogue(client: SupabaseClient) {
+  const { data, error } = await client.rpc('dorm_catalogue');
+  if (error || !Array.isArray(data?.rooms) || !Array.isArray(data?.buildings)) {
+    throw new Error('Không tải được danh mục phòng. Kiểm tra cập nhật SQL 20261231.');
+  }
+  const buildings: Building[] = data.buildings.map(mapBuildingFromDb);
+  const rooms: Room[] = data.rooms.map((row: RowRecord) => ({
+    ...mapRoomFromDb(row), occupiedCount: toNonNegativeNumber(row.occupied),
+  }));
+  return { buildings, rooms };
+}
+
 const mapStudentFromDb = (row: RowRecord): Student => ({
   id: String(row.id),
   studentCode: String(row.student_code),
@@ -407,6 +420,7 @@ const mapContractFromDb = (row: RowRecord): Contract => ({
   deposit: toNonNegativeNumber(row.deposit, 0),
   status: row.status as Contract['status'],
   createdAt: String(row.created_at),
+  transfers: Array.isArray(row.transfers) && row.transfers.length ? row.transfers : undefined,
   terminationNote: row.termination_note ? String(row.termination_note) : undefined,
 });
 
@@ -818,11 +832,41 @@ async function deleteByIds(
 export async function syncBundleDiffToSupabase(
   client: SupabaseClient,
   prev: MockDataBundle,
-  next: MockDataBundle
+  next: MockDataBundle,
+  student = false
 ): Promise<{ ok: boolean; error?: string; syncedOperations: number }> {
   try {
     let ops = 0;
 
+    if (student) {
+      // Student operations never write audit events, notifications or financial data.
+      const createRows = async (table: string, rows: RowRecord[]) => {
+        if (!rows.length) return;
+        const { error } = await client.from(table).insert(rows);
+        if (error) throw error;
+        ops++;
+      };
+      await createRows('maintenance_requests', diffByKey(prev.maintenanceRequests, next.maintenanceRequests, x => x.id).toUpsert.map(mapMaintenanceToDb));
+      await createRows('pass_requests', diffByKey(prev.passRequests, next.passRequests, x => x.id).toUpsert.map(mapPassRequestToDb));
+      await createRows('room_notes', diffByKey(prev.roomNotes, next.roomNotes, x => x.id).toUpsert.map(mapRoomNoteToDb));
+      await createRows('market_posts', next.marketPosts.filter(p => !prev.marketPosts.some(old => old.id === p.id)).map(mapMarketPostToDb));
+      for (const [table, rows] of [
+        ['laundry_machines', diffByKey(prev.laundryMachines, next.laundryMachines, x => x.id).toUpsert.map(mapLaundryMachineToDb)],
+        ['facility_bookings', diffByKey(prev.facilityBookings, next.facilityBookings, x => x.id).toUpsert.map(mapFacilityBookingToDb)],
+      ] as const) {
+        for (const { id, ...fields } of rows) {
+          const { error } = await client.from(table).update(fields).eq('id', id).select('id').single();
+          if (error) throw error;
+          ops++;
+        }
+      }
+      const iot = diffByKey(prev.roomIotStates, next.roomIotStates, x => x.roomId).toUpsert;
+      if (iot.length) {
+        await upsertRows(client, 'room_iot_states', iot.map(mapRoomIotStateToDb), 'room_id');
+        ops++;
+      }
+      return { ok: true, syncedOperations: ops };
+    }
     const dBuildings = diffByKey(prev.buildings, next.buildings, (x) => x.id);
     const dRooms = diffByKey(prev.rooms, next.rooms, (x) => x.id);
     const dStudents = diffByKey(prev.students, next.students, (x) => x.id);

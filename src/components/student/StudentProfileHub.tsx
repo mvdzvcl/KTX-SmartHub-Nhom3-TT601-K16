@@ -1,3 +1,4 @@
+import { todayVN } from '../../utils/calendar';
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -102,7 +103,7 @@ export const StudentProfileHub: React.FC<StudentProfileHubProps> = ({
     if (!myPrimaryContract) return { pct: 0, daysLeft: 0 };
     const start = new Date(myPrimaryContract.startDate).getTime();
     const end = new Date(myPrimaryContract.endDate).getTime();
-    const now = new Date('2026-12-24').getTime();
+    const now = new Date(todayVN()).getTime();
     if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
       return { pct: 60, daysLeft: 180 };
     }

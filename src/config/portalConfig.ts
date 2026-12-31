@@ -31,7 +31,9 @@ export function resolveActivePortalMode(): ActivePortalMode {
     return queryPortal;
   }
 
-  const pathname = window.location.pathname.toLowerCase();
+  const base = import.meta.env.BASE_URL;
+  const path = window.location.pathname;
+  const pathname = (path.startsWith(base) ? '/' + path.slice(base.length) : path).toLowerCase();
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return 'admin';
   }

@@ -45,6 +45,7 @@ export type RoomType = 4 | 6 | 8;
 export type RoomStatus = 'available' | 'almost_full' | 'full' | 'maintenance';
 
 export interface Room {
+  occupiedCount?: number;
   id: string;
   buildingId: string;
   code: string;
@@ -112,6 +113,7 @@ export interface Contract {
   status: ContractStatus;
   createdAt: string;
   terminationNote?: string;
+  transfers?: Array<{ from: string; to: string; date: string }>;
 }
 
 export interface UtilityReading {

@@ -1,3 +1,4 @@
+import { todayVN } from '../utils/calendar';
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { QRCodeSVG } from "qrcode.react";
@@ -294,7 +295,7 @@ export function OperationsPage() {
     reason: string;
   }>({
     type: "late_curfew",
-    date: "2026-12-25",
+    date: todayVN(),
     expectedTime: "23:45",
     visitorName: "",
     visitorCccd: "",
@@ -413,7 +414,7 @@ export function OperationsPage() {
   const openNewPassModal = () => {
     setPassForm({
       type: "late_curfew",
-      date: "2026-12-25",
+      date: todayVN(),
       expectedTime: "23:45",
       visitorName: "",
       visitorCccd: "",

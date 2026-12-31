@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   aggregateInvoices,
   buildAssetInventoryRows,
@@ -29,6 +29,8 @@ import type {
   Student,
   Violation,
 } from '../src/types';
+
+vi.mock('../src/utils/calendar', () => ({ todayVN: () => '2026-12-25' }));
 
 const sampleBuilding: Building = {
   id: 'b-1',
@@ -106,9 +108,9 @@ describe('adminReports', () => {
     });
 
     it('computes diffDaysFromRef safely including invalid dates', () => {
-      expect(diffDaysFromRef(REFERENCE_DATE_STR)).toBe(0);
       expect(diffDaysFromRef('2026-12-30')).toBe(5);
-      expect(diffDaysFromRef('2026-12-20')).toBe(-5);
+      expect(diffDaysFromRef(REFERENCE_DATE_STR)).toBe(0);
+      expect(diffDaysFromRef('2000-01-01')).toBeLessThan(0);
       expect(diffDaysFromRef('not-a-date')).toBe(0);
     });
   });
@@ -290,6 +292,17 @@ describe('adminReports', () => {
   });
 
   describe('domain report builders', () => {
+    it('counts only actual recorded room transfers on their event date', () => {
+      const contract: Contract = {
+        id: 'c', contractCode: 'C', studentId: sampleStudent.id, roomId: sampleRoom.id,
+        createdAt: '2026-10-01', startDate: '2026-10-01', endDate: '2027-06-01',
+        monthlyRent: 1, deposit: 1, status: 'active',
+        transfers: [{ from: 'old', to: sampleRoom.id, date: '2026-11-02' }],
+      };
+      const rows = buildResidentMovementRows([sampleStudent], [contract], [], [sampleRoom], [sampleBuilding]);
+      expect(rows.filter(row => row.eventType === 'transfer').map(row => row.date)).toEqual(['2026-11-02']);
+    });
+
     it('builds residency declarations, expiring contracts, and movement events', () => {
       const contracts: Contract[] = [
         {
@@ -365,7 +378,11 @@ describe('adminReports', () => {
         [sampleRoom],
         [sampleBuilding]
       );
-      expect(movements.some((m) => m.eventType === 'check_in')).toBe(true);
+      expect(movements.filter(m => m.eventType === 'check_in')).toHaveLength(2);
+      const linked = buildResidentMovementRows([sampleStudent], contracts,
+        [{ ...regs[0], studentCode: sampleStudent.studentCode }], [sampleRoom], [sampleBuilding]);
+      expect(linked.filter(m => m.eventType === 'check_in')).toHaveLength(1);
+      expect(buildResidentMovementRows([sampleStudent], [], [], [sampleRoom], [sampleBuilding])).toEqual([]);
       expect(movements.some((m) => m.eventType === 'check_out')).toBe(true);
     });
 
@@ -473,18 +490,9 @@ describe('adminReports', () => {
     it('infers cohort and policy categories accurately', () => {
       expect(inferStudentCohort('TT601-K17')).toBe('Khóa K17');
       expect(inferStudentCohort('CNTT-01')).toBe('Khóa K16');
-      expect(inferStudentPolicy({ ...sampleStudent, hometown: 'Lào Cai' })).toBe(
-        'Vùng sâu, vùng xa (KV1)'
-      );
-      expect(inferStudentPolicy({ ...sampleStudent, studentCode: '601006', hometown: 'Hà Nội' })).toBe(
-        'Con gia đình chính sách'
-      );
-      expect(inferStudentPolicy({ ...sampleStudent, studentCode: '601005', hometown: 'Hà Nội' })).toBe(
-        'Hộ cận nghèo / Khó khăn'
-      );
-      expect(inferStudentPolicy({ ...sampleStudent, studentCode: '601002', hometown: 'Hà Nội' })).toBe(
-        'Diện tiêu chuẩn'
-      );
+      for (const studentCode of ['601006', '601005', '601002']) {
+        expect(inferStudentPolicy({ ...sampleStudent, studentCode, hometown: 'Lào Cai' })).toBe('Chưa xác minh');
+      }
     });
   });
 });

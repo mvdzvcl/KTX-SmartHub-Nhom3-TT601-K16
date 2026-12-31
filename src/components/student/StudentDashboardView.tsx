@@ -1,3 +1,4 @@
+import { todayVN } from '../../utils/calendar';
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -135,7 +136,7 @@ function computeContractProgress(startDate?: string, endDate?: string): {
   if (!startDate || !endDate) return { pct: 0, daysLeft: 0 };
   const start = new Date(startDate).getTime();
   const end = new Date(endDate).getTime();
-  const now = new Date('2026-12-24').getTime();
+  const now = new Date(todayVN()).getTime();
   if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
     return { pct: 65, daysLeft: 180 };
   }
@@ -236,7 +237,7 @@ export const StudentDashboardView: React.FC<{
     passRequests,
     roomNotes: allRoomNotes,
     roomIotStates,
-    recordGateCheckIn,
+    recordGateCheckIn, dbSource,
     addRoomNote,
     updateRoomIotState,
     addToast,
@@ -281,7 +282,7 @@ export const StudentDashboardView: React.FC<{
       const bRooms = rooms.filter((r) => r.buildingId === b.id);
       const emptyBeds = bRooms.reduce((sum, r) => {
         if (r.status === 'maintenance') return sum;
-        return sum + Math.max(0, r.capacity - getRoomOccupants(r.id).length);
+        return sum + Math.max(0, r.capacity - (r.occupiedCount ?? getRoomOccupants(r.id).length));
       }, 0);
       const occupiedRooms = bRooms.filter((r) => getRoomOccupants(r.id).length > 0).length;
       return {
@@ -297,7 +298,7 @@ export const StudentDashboardView: React.FC<{
           code: r.code,
           floor: r.floor,
           capacity: r.capacity,
-          occupied: getRoomOccupants(r.id).length,
+          occupied: r.occupiedCount ?? getRoomOccupants(r.id).length,
           pricePerMonth: r.pricePerMonth,
           status: getRoomEffectiveStatus(r),
         })),
@@ -340,7 +341,8 @@ export const StudentDashboardView: React.FC<{
     [myInvoices]
   );
   const myDebt = myUnpaidInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0);
-  const occupantDivisor = Math.max(1, orderedOccupants.length);
+  const occupied = myRoom?.occupiedCount ?? orderedOccupants.length;
+  const occupantDivisor = Math.max(1, occupied);
   const latestInvoice = myInvoices[0];
   const myPersonalDebt = Math.round(myDebt / occupantDivisor);
 
@@ -411,6 +413,10 @@ export const StudentDashboardView: React.FC<{
 
   const handleQuickGateScan = (direction: 'in' | 'out' = 'in') => {
     if (!currentStudent || !myRoom) return;
+    if (dbSource !== 'none') {
+      addToast({ type: 'info', title: 'Quét tại cổng KTX', message: 'Xuất trình thẻ với nhân viên trực cổng.' });
+      return;
+    }
     recordGateCheckIn(
       currentStudent.id,
       myRoom.id,
@@ -581,12 +587,12 @@ export const StudentDashboardView: React.FC<{
                 <p className="font-medium text-white">
                   Lần quét gần nhất:{' '}
                   <span className="font-mono text-sky-300">
-                    {myGateLogs[0]?.timestamp ?? '2026-12-23 21:42'}
+                    {myGateLogs[0]?.timestamp ?? 'Chưa có lượt quét'}
                   </span>
                 </p>
                 <p className="mt-0.5 truncate text-slate-300/80">
-                  {myGateLogs[0]?.gateName ?? 'Cổng chính Tòa A1 · NFC'} ·{' '}
-                  {myGateLogs[0]?.direction === 'out' ? 'Đã ra ngoài' : 'Đang ở trong KTX'}
+                  {myGateLogs[0]?.gateName ?? 'Chưa xác định'} ·{' '}
+                  {!myGateLogs.length ? '' : myGateLogs[0]?.direction === 'out' ? 'Đã ra ngoài' : 'Đang ở trong KTX'}
                 </p>
               </div>
             </div>
@@ -653,7 +659,7 @@ export const StudentDashboardView: React.FC<{
                   icon={<ScanLine className="h-4 w-4" strokeWidth={1.85} />}
                   onClick={() => handleQuickGateScan('in')}
                 >
-                  Quét cổng điểm danh ngay
+                  {dbSource === 'none' ? 'Mô phỏng quét cổng' : 'Hướng dẫn tại cổng'}
                 </ThreeUIButton>
               </Magnet>
 
@@ -715,7 +721,7 @@ export const StudentDashboardView: React.FC<{
         {[
           {
             id: 'scan',
-            label: 'Quét NFC',
+            label: dbSource === 'none' ? 'Quét mẫu' : 'Tại cổng',
             icon: ScanLine,
             grad: 'from-sky-400 via-blue-500 to-indigo-600 shadow-[0_10px_20px_-6px_rgba(37,99,235,0.65)]',
             onClick: () => handleQuickGateScan('in'),
@@ -977,7 +983,7 @@ export const StudentDashboardView: React.FC<{
               </div>
               <div className="relative mt-4 flex items-end justify-between gap-2">
                 <p className="text-2xl font-bold leading-none tabular-nums text-white">
-                  <AnimatedNumber value={orderedOccupants.length} />
+                  <AnimatedNumber value={occupied} />
                   <span className="text-sm font-medium text-emerald-300/80">
                     /{bedCapacity} sinh viên
                   </span>
@@ -1548,9 +1554,9 @@ export const StudentDashboardView: React.FC<{
           {/* Weekly Duty Rotation Strip */}
           <div className="mt-4 grid grid-cols-3 gap-2.5">
             {[
-              { days: 'Thứ 2 – Thứ 3', person: orderedOccupants[0]?.fullName ?? 'Trần Minh Khang', active: true },
-              { days: 'Thứ 4 – Thứ 5', person: orderedOccupants[1]?.fullName ?? 'Nguyễn Quốc Bảo', active: false },
-              { days: 'Thứ 6 – CN', person: orderedOccupants[2]?.fullName ?? 'Phạm Hoàng Nam', active: false },
+              { days: 'Thứ 2 – Thứ 3', person: orderedOccupants[0]?.fullName ?? 'Chưa phân công', active: true },
+              { days: 'Thứ 4 – Thứ 5', person: orderedOccupants[1]?.fullName ?? 'Chưa phân công', active: false },
+              { days: 'Thứ 6 – CN', person: orderedOccupants[2]?.fullName ?? 'Chưa phân công', active: false },
             ].map((slot) => (
               <motion.div
                 key={slot.days}
@@ -1636,7 +1642,7 @@ export const StudentDashboardView: React.FC<{
               </p>
             </div>
             <Badge variant="success" dot>
-              {orderedOccupants.length}/{bedCapacity} giường
+              {occupied}/{bedCapacity} giường
             </Badge>
           </div>
 
@@ -1675,7 +1681,7 @@ export const StudentDashboardView: React.FC<{
                   </div>
                   <div className="min-w-0">
                     <p className="truncate text-xs font-medium text-[#111827] dark:text-[#eef0f5]">
-                      {occupant ? occupant.fullName : `Giường ${idx + 1} trống`}
+                      {occupant ? occupant.fullName : idx < occupied ? 'Đã có sinh viên' : `Giường ${idx + 1} trống`}
                     </p>
                     <p className="truncate font-mono text-[11px] text-[#6b7487] dark:text-[#7a8296]">
                       {isMe ? 'Giường của bạn' : occupant ? occupant.studentCode : 'Sẵn sàng xếp'}
@@ -1728,7 +1734,7 @@ export const StudentDashboardView: React.FC<{
               ) : (
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#4b5565] dark:text-[#a3a9b8]">
-                    Giường G{selectedBedIndex + 1} đang trống — có thể đề xuất bạn cùng lớp đăng ký.
+                    Giường G{selectedBedIndex + 1} {selectedBedIndex < occupied ? 'đã có sinh viên' : 'đang trống'}
                   </span>
                   <button
                     type="button"

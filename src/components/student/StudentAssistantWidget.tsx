@@ -44,6 +44,11 @@ export const StudentAssistantWidget: React.FC = () => {
   } = useDorm();
 
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    const toggle = () => setIsOpen(open => !open);
+    window.addEventListener('ktx:assistant', toggle);
+    return () => window.removeEventListener('ktx:assistant', toggle);
+  }, []);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const replyTimerRef = useRef<number | null>(null);
@@ -94,7 +99,7 @@ export const StudentAssistantWidget: React.FC = () => {
       : [];
     const unpaid = roomInvoices.filter((i) => i.status !== 'paid');
     const debt = unpaid.reduce((s, i) => s + i.totalAmount, 0);
-    const share = Math.round(debt / Math.max(1, occupants.length));
+    const share = Math.round(debt / Math.max(1, myRoom?.occupiedCount ?? occupants.length));
 
     const myContract = currentStudent
       ? contracts.find((c) => c.studentId === currentStudent.id && c.status !== 'terminated')
@@ -207,7 +212,7 @@ export const StudentAssistantWidget: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-[76px] right-3 z-40 flex flex-col items-end md:bottom-5 md:right-5">
+    <div className="fixed bottom-[90px] right-1 z-40 flex flex-col items-end md:bottom-5 md:right-5">
       <AnimatePresence>
         {isOpen && (
           <motion.div
@@ -357,7 +362,7 @@ export const StudentAssistantWidget: React.FC = () => {
           onClick={() => setIsOpen((prev) => !prev)}
           whileTap={{ scale: 0.95 }}
           aria-label={isOpen ? 'Thu gọn trợ lý KTX' : 'Mở Trợ lý KTX 24/7'}
-          className="group relative flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0e1f4c] via-[#1d4ed8] to-[#0284c7] p-2 sm:py-2 sm:pl-2.5 sm:pr-4 text-sm font-semibold text-white shadow-[0_14px_34px_-8px_rgba(37,99,235,0.78)] ring-2 ring-sky-300/35"
+          className="group relative hidden md:flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0e1f4c] via-[#1d4ed8] to-[#0284c7] p-2 sm:py-2 sm:pl-2.5 sm:pr-4 text-sm font-semibold text-white shadow-[0_14px_34px_-8px_rgba(37,99,235,0.78)] ring-2 ring-sky-300/35"
         >
           <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[#061029]/60">
             {isOpen ? (

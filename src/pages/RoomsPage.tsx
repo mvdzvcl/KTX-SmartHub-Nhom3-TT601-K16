@@ -199,7 +199,7 @@ export const RoomsPage: React.FC = () => {
       bRooms.forEach((r) => {
         const eff = getRoomEffectiveStatus(r);
         if (eff !== "maintenance") {
-          const occ = getRoomOccupants(r.id).length;
+          const occ = r.occupiedCount ?? getRoomOccupants(r.id).length;
           capacity += r.capacity;
           occupied += occ;
           if (occ < r.capacity) availableRooms += 1;

@@ -78,7 +78,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     registerAccount,
     requestPasswordReset,
     updateUserPassword,
-    loginAsStudent,
+    loginAsStudent, dbSource,
     buildings,
     rooms,
     students,
@@ -354,7 +354,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </button>
               ) : (
                 <a
-                  href="/"
+                  href={import.meta.env.BASE_URL}
                   className="inline-flex h-8 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 text-[11px] font-medium text-white backdrop-blur-md active:scale-95"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -557,7 +557,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </button>
             ) : (
               <a
-                href="/"
+                href={import.meta.env.BASE_URL}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#111827]/[0.10] bg-white px-3 text-xs font-medium text-[#4b5565] transition-colors duration-150 hover:bg-[#eceff4] hover:text-[#111827] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836] dark:hover:text-[#eef0f5]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.7} />
@@ -600,7 +600,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         ? 'Đặt lại mật khẩu mới'
                         : ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
                           ? 'Đăng nhập Ban Quản lý'
-                          : 'Đăng nhập Sinh viên'}
+                          : ACTIVE_PORTAL_MODE === 'all' ? 'Đăng nhập KTX SmartHub' : 'Đăng nhập Sinh viên'}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#4b5565] dark:text-[#a3a9b8]">
                   {authMode === 'register'
@@ -611,7 +611,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         ? 'Nhập mật khẩu mới tối thiểu 6 ký tự'
                         : ACTIVE_PORTAL_MODE === 'admin' && !ALLOW_STUDENT_PORTAL
                           ? 'Xác thực tài khoản quản trị KTX'
-                          : 'Nhập email hoặc mã sinh viên để tiếp tục'}
+                          : dbSource === 'none' ? 'Nhập mã sinh viên mẫu để tiếp tục' : 'Nhập email để vào đúng cổng theo quyền tài khoản'}
                 </p>
               </div>
               <span
@@ -627,7 +627,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
 
             {/* Quick Demo Student Picker (Login mode only, when Student portal enabled) */}
-            {authMode === 'login' && ALLOW_STUDENT_PORTAL && demoStudents.length > 0 && (
+            {authMode === 'login' && dbSource === 'none' && ALLOW_STUDENT_PORTAL && demoStudents.length > 0 && (
               <div className="mt-4 space-y-1.5 rounded-2xl border border-[#111827]/[0.08] bg-[#f4f7fd] p-2.5 dark:border-[#eef0f5]/[0.08] dark:bg-[#0b1020]">
                 <p className="px-1.5 text-[11px] font-medium text-[#64748b] dark:text-[#8fa0bd]">
                   Chạm để vào nhanh tài khoản sinh viên mẫu

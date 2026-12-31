@@ -1,3 +1,4 @@
+import { currentMonth } from '../utils/calendar';
 import React, { lazy, Suspense, useMemo } from 'react';
 import {
   BedDouble,
@@ -116,7 +117,7 @@ export const DashboardPage: React.FC = () => {
 
   const currentMonthKey = useMemo(() => {
     const months = invoices.map((inv) => inv.month).filter(Boolean).sort();
-    return months.length > 0 ? months[months.length - 1] : '2026-12';
+    return months.length > 0 ? months[months.length - 1] : currentMonth();
   }, [invoices]);
 
   const { monthText, yearText } = useMemo(

@@ -1,3 +1,4 @@
+import { isValidVietnamPhone } from '../../utils/dormValidation';
 import { useMemo, useState } from 'react';
 import { useDorm } from '../../context/DormContext';
 import { TEAM_MEMBERS } from '../../data/teamInfo';
@@ -57,10 +58,12 @@ export function useLandingDormData() {
     announcements,
     getRoomOccupants,
     getRoomEffectiveStatus,
-    submitRegistration,
+    submitRegistration, dbSource, dbError,
   } = useDorm();
 
+  const [sending, setSending] = useState(false);
   const [regSubmitted, setRegSubmitted] = useState<{
+    id: string;
     studentCode: string;
     fullName: string;
     roomType: RoomType;
@@ -69,7 +72,8 @@ export function useLandingDormData() {
   const [regForm, setRegForm] = useState<{
     fullName: string;
     studentCode: string;
-    gender: 'Nam' | 'Nữ';
+    gender: 'Nam' | 'Nữ' | '';
+    email: string;
     className: string;
     faculty: string;
     phone: string;
@@ -80,12 +84,13 @@ export function useLandingDormData() {
   }>({
     fullName: '',
     studentCode: '',
-    gender: 'Nam',
-    className: 'TT601-K16',
+    gender: '',
+    email: '',
+    className: '',
     faculty: LANDING_FACULTIES[0],
     phone: '',
-    hometown: 'Hà Nội',
-    preferredBuildingId: buildings[0]?.id ?? 'b-a1',
+    hometown: '',
+    preferredBuildingId: '',
     preferredRoomType: 8,
     note: '',
   });
@@ -96,19 +101,19 @@ export function useLandingDormData() {
       (sum, r) => (r.status === 'maintenance' ? sum : sum + r.capacity),
       0
     );
-    const totalOccupied = rooms.reduce((sum, r) => sum + getRoomOccupants(r.id).length, 0);
+    const totalOccupied = rooms.reduce((sum, r) => sum + (r.occupiedCount ?? getRoomOccupants(r.id).length), 0);
     const availableBeds = Math.max(0, totalCapacity - totalOccupied);
     const occupancyRate =
       totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : 0;
 
     return {
-      activeStudents,
+      activeStudents: dbSource === "none" ? activeStudents : totalOccupied,
       totalCapacity,
       totalOccupied,
       availableBeds,
       occupancyRate,
     };
-  }, [rooms, students, getRoomOccupants]);
+  }, [rooms, students, getRoomOccupants, dbSource]);
 
   const roomTiers = useMemo(() => {
     const defs: {
@@ -160,17 +165,12 @@ export function useLandingDormData() {
 
     return defs.map((tier) => {
       const matching = rooms.filter((r) => r.type === tier.type);
-      const minPrice =
-        matching.length > 0
-          ? Math.min(...matching.map((r) => r.pricePerMonth))
-          : tier.type === 4
-            ? 1100000
-            : tier.type === 6
-              ? 650000
-              : 450000;
+      const prices = matching.filter(r => r.status !== 'maintenance' &&
+        (r.occupiedCount ?? getRoomOccupants(r.id).length) < r.capacity).map(r => r.pricePerMonth);
+      const minPrice = prices.length ? Math.min(...prices) : 0;
       const freeBeds = matching.reduce((acc, r) => {
         if (r.status === 'maintenance') return acc;
-        return acc + Math.max(0, r.capacity - getRoomOccupants(r.id).length);
+        return acc + Math.max(0, r.capacity - (r.occupiedCount ?? getRoomOccupants(r.id).length));
       }, 0);
 
       return { ...tier, minPrice, freeBeds, roomCount: matching.length };
@@ -190,35 +190,60 @@ export function useLandingDormData() {
 
   const selectTierAndScroll = (roomType: RoomType, targetId = 'register') => {
     setRegSubmitted(null);
-    setRegForm((prev) => ({ ...prev, preferredRoomType: roomType }));
+    const match = rooms.find(room => room.type === roomType && room.status !== 'maintenance' &&
+      (room.occupiedCount ?? getRoomOccupants(room.id).length) < room.capacity);
+    setRegForm(prev => ({ ...prev, preferredRoomType: roomType, preferredBuildingId: match?.buildingId ?? '' }));
     const el = document.getElementById(targetId);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleRegSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const building = buildings.find(b => b.id === regForm.preferredBuildingId) ?? buildings[0];
+  const choices = roomTiers.flatMap(tier => {
+    const available = rooms.filter(room => room.buildingId === building?.id && room.type === tier.type &&
+      room.status !== 'maintenance' && (room.occupiedCount ?? getRoomOccupants(room.id).length) < room.capacity);
+    return available.length ? [{ type: tier.type, price: Math.min(...available.map(room => room.pricePerMonth)) }] : [];
+  });
+  const roomType = choices.find(c => c.type === regForm.preferredRoomType)?.type ?? choices[0]?.type;
+  const handleRegSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!regForm.fullName.trim() || !regForm.studentCode.trim() || !regForm.phone.trim()) {
       setRegError('Vui lòng nhập đầy đủ Họ và tên, Mã số HSSV và Số điện thoại liên hệ.');
       return;
     }
 
-    const created = submitRegistration({
+    if (sending) return;
+    if (!isValidVietnamPhone(regForm.phone)) {
+      setRegError('Số điện thoại không hợp lệ. Vui lòng kiểm tra lại.');
+      return;
+    }
+    if (!building || !roomType || !regForm.gender || (building.gender !== 'Hỗn hợp' && building.gender !== regForm.gender)) {
+      setRegError('Vui lòng kiểm tra giới tính và chọn khu còn phòng phù hợp.');
+      return;
+    }
+    setSending(true);
+    const created = await submitRegistration({
       fullName: regForm.fullName.trim(),
       studentCode: regForm.studentCode.trim().toUpperCase(),
       gender: regForm.gender,
-      className: regForm.className.trim() || 'TT601-K16',
+      className: regForm.className.trim(),
       faculty: regForm.faculty,
-      cccd: '001207019999',
+      cccd: '',
       phone: regForm.phone.trim(),
-      email: `${regForm.studentCode.trim().toLowerCase()}@st.ctech.edu.vn`,
-      hometown: regForm.hometown.trim() || 'Hà Nội',
-      preferredBuildingId: regForm.preferredBuildingId || buildings[0]?.id || 'b-a1',
-      preferredRoomType: regForm.preferredRoomType,
+      email: regForm.email.trim(),
+      hometown: '',
+      preferredBuildingId: building.id,
+      preferredRoomType: roomType,
       note: regForm.note.trim() || 'Đăng ký trực tuyến từ Trang chủ KTX SmartHub CTECH',
     });
 
+    setSending(false);
+    if (!created) {
+      setRegError('Chưa gửi được đơn. Kiểm tra số điện thoại, email và kết nối rồi thử lại.');
+      return;
+    }
     setRegError('');
     setRegSubmitted({
+      id: created.id,
       studentCode: created.studentCode,
       fullName: created.fullName,
       roomType: created.preferredRoomType,
@@ -227,7 +252,7 @@ export function useLandingDormData() {
       ...prev,
       fullName: '',
       studentCode: '',
-      phone: '',
+      phone: '', email: '', className: '', gender: '',
       note: '',
     }));
   };
@@ -249,7 +274,7 @@ export function useLandingDormData() {
     regSubmitted,
     setRegSubmitted,
     regError,
-    handleRegSubmit,
+    handleRegSubmit, dbSource, dbError, building, choices, roomType, sending,
     selectTierAndScroll,
   };
 }

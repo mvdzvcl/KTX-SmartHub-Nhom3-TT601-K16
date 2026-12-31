@@ -11,7 +11,7 @@ import {
   PORTAL_BRAND,
 } from './config/portalConfig';
 import { DormProvider, useDorm } from './context/DormContext';
-import { DashboardPage } from './pages/DashboardPage';
+
 import { LoginPage } from './pages/LoginPage';
 import type { UserRole } from './types';
 import { registerNativeBackHandler, syncNativeStatusBar } from './utils/nativeAndroid';
@@ -22,6 +22,7 @@ const LandingPage =
     ? null
     : lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const RoomsPage = lazy(() =>
   import('./pages/RoomsPage').then((m) => ({ default: m.RoomsPage }))
 );

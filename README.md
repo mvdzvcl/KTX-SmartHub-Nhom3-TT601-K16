@@ -5,7 +5,7 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 
 [![Live Web Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-1d4ed8?logo=githubpages&logoColor=white)](https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/)
 [![Android Release v2.3.1](https://img.shields.io/badge/Android_APK-v2.3.1_(code_6)-059669?logo=android&logoColor=white)](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)
-[![Tests 90/90](https://img.shields.io/badge/Vitest_5.1.2-90%2F90_passed-16a34a?logo=vitest&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
+[![Tests 91/91](https://img.shields.io/badge/Vitest_5.1.2-91%2F91_passed-16a34a?logo=vitest&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
 [![npm audit](https://img.shields.io/badge/npm_audit-0_vulnerabilities-0d9488?logo=npm&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
 [![React 18](https://img.shields.io/badge/React-18-2563eb?logo=react&logoColor=white)](https://react.dev)
 [![Vite 6](https://img.shields.io/badge/Vite-6.4.6-646cff?logo=vite&logoColor=white)](https://vitejs.dev)
@@ -44,7 +44,7 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 
 ## Kiểm thử, Bảo mật & Chất lượng (Security & QA)
 Xem chi tiết đầy đủ tại **[SYSTEM_AUDIT_REPORT.md](./SYSTEM_AUDIT_REPORT.md)**.
-- **Kiểm thử tự động**: **Vitest `5.1.2` (`90/90` tests passed, `8/8` test files)** bao phủ RBAC, CRUD sinh viên, công suất phòng/giường, hợp đồng, điện nước/hóa đơn chống trùng & chống thanh toán hai lần, CSV, báo cáo, mock Supabase client/repository và quét bảo mật tĩnh.
+- **Kiểm thử tự động**: **Vitest `5.1.2` (`91/91` tests passed, `8/8` test files)** bao phủ RBAC, CRUD sinh viên, công suất phòng/giường, hợp đồng, điện nước/hóa đơn chống trùng & chống thanh toán hai lần, CSV, báo cáo, mock Supabase client/repository và quét bảo mật tĩnh.
 - **Dependencies sạch**: **`0 npm audit vulnerabilities`** trên cả production lẫn dev dependencies (`vite 6.4.6`, `@vitejs/plugin-react 4.7.0`, `postcss 8.5.35`, `vitest 5.1.2`, `esbuild 0.25.12`, `tar 8.2.3`).
 - **Bảo vệ phía Client & HTTP**: Chống CSV formula injection (`exportCsv.ts`), loại bỏ sink `innerHTML` nguy hiểm, chặn `service_role`/`sb_secret_`/`sbp_` trên trình duyệt, bắt buộc HTTPS (trừ loopback) & `sanitizeRedirectTo`, kèm **CSP / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` / `COOP` / `HSTS`** (`vite.config.ts`, `vercel.json`, `public/_headers`).
 - **Bảo mật Android**: `android:allowBackup="false"`, `android:usesCleartextTraffic="false"` (`AndroidManifest.xml`), `androidScheme: 'https'`, `allowMixedContent: false` (`capacitor.config.ts`), release minify bật sẵn.
@@ -57,7 +57,7 @@ Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-T
 
 ## Công nghệ sử dụng
 - **Frontend:** React 18, TypeScript, **Vite 6 (`6.4.6`)**, Tailwind CSS 3.4, Framer Motion, Anime.js v5, PostCSS `8.5.35`
-- **Kiểm thử:** **Vitest `5.1.2`** (`90/90` tests passed, `0` failed, `0` npm audit vulnerabilities)
+- **Kiểm thử:** **Vitest `5.1.2`** (`91/91` tests passed, `0` failed, `0` npm audit vulnerabilities)
 - **3D & Đồ họa:** Three.js (`EffectComposer` + `UnrealBloomPass` + `GLTFLoader`), Blender 5.3.1 (`.blend` lưu trong `blender/`)
 - **Biểu đồ & QR:** Recharts, Lucide React, `qrcode.react`
 - **Mobile:** Capacitor (Android 2 flavors: `student` / `admin`, **`v2.3.1` / `versionCode 6`**, hỗ trợ `EdgeToEdge` WindowInsets & icon adaptive Logo CTECH)
@@ -66,7 +66,7 @@ Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-T
 ## Hướng dẫn chạy cục bộ
 ```bash
 npm install
-npm test             # Chạy bộ 90 bài kiểm thử tự động (Vitest)
+npm test             # Chạy bộ 91 bài kiểm thử tự động (Vitest)
 npx tsc --noEmit     # Kiểm tra kiểu TypeScript
 npm run dev          # Cổng đầy đủ (Landing + Student + Admin)
 npm run dev:student  # Chỉ Cổng Sinh viên (port 5174)
@@ -101,7 +101,7 @@ Workflow [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages
    để email xác nhận tài khoản và **Đặt lại mật khẩu mới** quay về đúng trang GitHub Pages.
 
 ## Kết nối Cơ sở dữ liệu & Khóa bảo mật Admin (Supabase Auth + RLS)
-1. Tạo dự án trên [supabase.com](https://supabase.com) và chạy toàn bộ `supabase/schema.sql` trong **SQL Editor** (tạo 19 bảng dữ liệu, bảng `public.admin_users`, hàm `public.is_admin()` và chính sách RLS). Với CSDL đã tồn tại, chạy migration an toàn `supabase/migrations/20261230_security_hardening_indexes_checks.sql`.
+1. Tạo dự án trên [supabase.com](https://supabase.com) và chạy toàn bộ `supabase/schema.sql` trong **SQL Editor** (tạo 19 bảng dữ liệu, bảng `public.admin_users`, hàm `public.is_admin()` và chính sách RLS). Với CSDL đã tồn tại, sao lưu rồi áp dụng các tệp trong `supabase/migrations` theo thứ tự ngày. Chạy [bản cập nhật phân quyền](supabase/migrations/20261231_private_dorm_access.sql) trước khi đưa bản web này lên mạng. Bản web dùng hàm `dorm_catalogue()` để lấy số chỗ trống và lưu lịch sử chuyển phòng trong `contracts.transfers`.
 2. Sao chép `.env.example` thành `.env.local`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, sau đó chạy lại `npm run dev`.
 3. **Tạo tài khoản Ban Quản lý bí mật (chỉ chủ dự án biết):**
    - Vào **Supabase Dashboard → Authentication → Users → Add user → Create new user** (nhập email & mật khẩu riêng của bạn, bật *Auto Confirm User*).
@@ -112,4 +112,7 @@ Workflow [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages
      ```
    - Không có mật khẩu Admin cứng nào trong mã nguồn — mọi quyền Thêm/Sửa/Xóa trên các bảng quản trị cốt lõi đều bị RLS chặn ở máy chủ nếu không có phiên đăng nhập hợp lệ trong `public.admin_users`.
 
-*(Lưu ý: Cổng Sinh viên demo vẫn hoạt động trên `localStorage` ngay cả khi chưa cấu hình `.env.local`; xem các lưu ý bảo mật & checklist trước khi triển khai Production thực tế trong [SYSTEM_AUDIT_REPORT.md](./SYSTEM_AUDIT_REPORT.md).)*
+4. **Liên kết tài khoản sinh viên.** Đối chiếu hồ sơ đã xác minh với UID trong Authentication → Users. Điền UID tương ứng vào `students.auth_user_id` ở Table Editor. Mỗi UID chỉ liên kết với một hồ sơ. Hồ sơ chưa liên kết sẽ không xuất hiện trong cổng sinh viên. Đơn gửi khi chưa đăng nhập cần được quản lý đối chiếu trước khi gắn `registrations.applicant_id`.
+5. **Kiểm tra sau cập nhật.** Thử gửi đơn ở cửa sổ chưa đăng nhập, sau đó tải lại danh sách đơn bằng tài khoản quản lý. Dùng tài khoản sinh viên đã liên kết để kiểm tra hóa đơn phòng. Chỉ quản lý xác nhận thu sau khi đối soát. Bản web chưa kết nối ngân hàng hoặc thiết bị NFC.
+
+Chế độ mẫu chỉ hoạt động khi không cấu hình Supabase. Dữ liệu mẫu được lưu trên thiết bị. Khi dùng Supabase, ứng dụng bỏ bộ nhớ đệm cũ và tắt đăng nhập nhanh. Hãy sao lưu dữ liệu cục bộ cần giữ trước khi chuyển chế độ.

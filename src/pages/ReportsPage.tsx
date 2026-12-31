@@ -193,8 +193,8 @@ export const ReportsPage: React.FC = () => {
   // Group 2 (Residency) controls
   const [residencyFilter, setResidencyFilter] = useState<'all' | 'active' | 'out'>('all');
   const [residencySearch, setResidencySearch] = useState<string>('');
-  const [movementFrom, setMovementFrom] = useState<string>('2026-01-01');
-  const [movementTo, setMovementTo] = useState<string>('2026-12-31');
+  const [movementFrom, setMovementFrom] = useState<string>(REFERENCE_DATE_STR.slice(0, 4) + '-01-01');
+  const [movementTo, setMovementTo] = useState<string>(REFERENCE_DATE_STR.slice(0, 4) + '-12-31');
   const [movementTypeFilter, setMovementTypeFilter] = useState<'all' | MovementEventType>('all');
   const [expiryWindowDays, setExpiryWindowDays] = useState<number>(30);
 
@@ -966,8 +966,10 @@ export const ReportsPage: React.FC = () => {
               className="bg-transparent font-medium text-[#111827] outline-none dark:text-[#eef0f5]"
             >
               <option value="all" className="dark:bg-[#11141c]">Tất cả kỳ</option>
-              <option value="2026-12" className="dark:bg-[#11141c]">Tháng 12/2026</option>
-              <option value="2026-11" className="dark:bg-[#11141c]">Tháng 11/2026</option>
+              {Array.from(new Set([REFERENCE_DATE_STR.slice(0, 7), ...invoices.map(i => i.month),
+                ...maintenanceRequests.map(m => m.createdAt.slice(0, 7))])).sort().reverse().map(month => (
+                <option key={month} value={month}>{formatDate(month + '-01').slice(3)}</option>
+              ))}
               <option value="Q4-2026" className="dark:bg-[#11141c]">Quý IV/2026</option>
               <option value="HK1-2627" className="dark:bg-[#11141c]">Học kỳ I (2026–2027)</option>
             </select>
@@ -2775,7 +2777,7 @@ export const ReportsPage: React.FC = () => {
                   Độc lập – Tự do – Hạnh phúc
                 </p>
                 <p className="mt-1 text-[11px] italic text-slate-500">
-                  Hà Nội, ngày 25 tháng 12 năm 2026
+                  Hà Nội, ngày {formatDate(REFERENCE_DATE_STR)}
                 </p>
               </div>
             </div>

@@ -119,6 +119,7 @@ export const StudentRoomsExperience: React.FC<{
 
   const capacity = myRoom?.capacity ?? 4;
   const safeSelectedBed = Math.min(selectedBedIdx, Math.max(0, capacity - 1));
+  const occupied = myRoom?.occupiedCount ?? occupants.length;
   const selectedOccupant = occupants[safeSelectedBed];
 
   const filteredBuildings = useMemo(() => {
@@ -153,7 +154,7 @@ export const StudentRoomsExperience: React.FC<{
           { label: 'Tòa nhà', value: myBuilding?.name ?? 'KTX SmartHub' },
           {
             label: 'Sinh viên trong phòng',
-            value: myRoom ? `${occupants.length}/${myRoom.capacity} giường` : '0',
+            value: myRoom ? `${occupied}/${myRoom.capacity} giường` : '0',
           },
         ]}
         rightSlot={
@@ -175,7 +176,7 @@ export const StudentRoomsExperience: React.FC<{
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="text-lg font-semibold text-[#111827] dark:text-[#eef0f5]">
-                    Mặt bằng 2D Phòng {myRoom.code}
+                    {blueprintView === '2d' ? 'Mặt bằng 2D' : 'Mô hình 3D'} Phòng {myRoom.code}
                   </h2>
                   <RoomKeyTag
                     code={myRoom.code}
@@ -230,12 +231,17 @@ export const StudentRoomsExperience: React.FC<{
                       code: b.building.code,
                       name: b.building.name,
                       floors: b.building.floors,
-                      occupiedRooms: b.totalRooms,
+                      rooms: rooms.filter(r => r.buildingId === b.building.id).map(r => ({
+                          ...r, status: getRoomEffectiveStatus(r), occupied: r.occupiedCount ?? getRoomOccupants(r.id).length,
+                        })),
+                        occupiedRooms: rooms.filter(r => r.buildingId === b.building.id && getRoomOccupants(r.id).length).length,
                       totalRooms: b.totalRooms,
                       emptyBeds: b.emptyBeds,
                     }))}
                     myBuildingCode={myBuilding.code}
                     myRoomCode={myRoom.code}
+                    initialBed={safeSelectedBed + 1}
+                    onBedChange={n => setSelectedBedIdx(n - 1)}
                     myFloor={myRoom.floor}
                   />
                 </Suspense>
@@ -438,14 +444,14 @@ export const StudentRoomsExperience: React.FC<{
 
                       <div className="mt-3">
                         <p className="truncate text-sm font-semibold text-[#111827] dark:text-white">
-                          {occ ? occ.fullName : 'Giường đang trống'}
+                          {occ ? occ.fullName : idx < occupied ? 'Đã có sinh viên' : 'Giường đang trống'}
                         </p>
                         <p className="mt-0.5 truncate font-mono text-[11px] text-[#6b7487] dark:text-[#94a3b8]">
                           {isMe
                             ? `Vị trí của bạn · ${occ.studentCode}`
                             : occ
                               ? `${occ.studentCode} · ${occ.className}`
-                              : 'Sẵn sàng tiếp nhận sinh viên'}
+                              : idx < occupied ? 'Thông tin riêng tư' : 'Sẵn sàng tiếp nhận sinh viên'}
                         </p>
                       </div>
                     </motion.button>
@@ -479,7 +485,7 @@ export const StudentRoomsExperience: React.FC<{
                   </h2>
                 </div>
                 <Badge variant="indigo">
-                  {occupants.length}/{capacity} sinh viên
+                  {occupied}/{capacity} sinh viên
                 </Badge>
               </div>
 
@@ -572,10 +578,10 @@ export const StudentRoomsExperience: React.FC<{
                   >
                     <BedDouble className="mx-auto h-7 w-7 text-emerald-600 dark:text-emerald-400" />
                     <p className="mt-2 text-sm font-semibold text-[#111827] dark:text-white">
-                      Giường G{safeSelectedBed + 1} hiện đang trống
+                      Giường G{safeSelectedBed + 1} {safeSelectedBed < occupied ? 'đã có sinh viên' : 'hiện đang trống'}
                     </p>
                     <p className="mt-1 text-xs text-[#6b7487] dark:text-[#7a8296]">
-                      Bạn có thể giới thiệu bạn cùng lớp đăng ký nguyện vọng vào phòng {myRoom.code}.
+                      {safeSelectedBed < occupied ? 'Thông tin riêng tư' : 'Có thể đăng ký nguyện vọng tại phòng ' + myRoom.code}
                     </p>
                   </motion.div>
                 )}
@@ -664,7 +670,7 @@ export const StudentRoomsExperience: React.FC<{
                 const minPrice = Math.min(...typeRooms.map((r) => r.pricePerMonth));
                 const freeBedsForType = typeRooms.reduce((sum, r) => {
                   if (getRoomEffectiveStatus(r) === 'maintenance') return sum;
-                  return sum + Math.max(0, r.capacity - getRoomOccupants(r.id).length);
+                  return sum + Math.max(0, r.capacity - (r.occupiedCount ?? getRoomOccupants(r.id).length));
                 }, 0);
                 return { type, count: typeRooms.length, minPrice, freeBedsForType };
               })

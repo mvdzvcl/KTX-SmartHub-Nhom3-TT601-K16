@@ -35,7 +35,7 @@ const OLD_WAY_POINTS = [
 
 const SMARTHUB_WAY_POINTS = [
   'Một bảng điều khiển trực quan theo Tòa N02 & từng tầng',
-  'Chốt công tơ tự động + mã VietQR thanh toán trong 5 giây',
+  'Theo dõi điện nước và tra cứu hóa đơn VietQR',
   'Mô hình 3D Tòa N02 & Thẻ Sinh viên CTECH 2 mặt điện tử',
   'Xuất trọn bộ 5 nhóm báo cáo A4/CSV chỉ với 1 chạm',
 ];
@@ -70,7 +70,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
     regSubmitted,
     setRegSubmitted,
     regError,
-    handleRegSubmit,
+    handleRegSubmit, dbSource, dbError, building, choices, roomType, sending,
     selectTierAndScroll,
   } = useLandingDormData();
 
@@ -242,7 +242,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
 
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs font-bold text-[#042415]/80">
               <span>✓ Còn {stats.availableBeds} giường trống</span>
-              <span>✓ Thanh toán VietQR tức thì</span>
+              <span>✓ Thanh toán bằng VietQR</span>
               <span>✓ Tách cổng Admin & Sinh viên</span>
             </div>
           </div>
@@ -258,7 +258,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                   <span className="h-3 w-3 rounded-full bg-[#72E8AE]" />
                 </div>
                 <span className="font-mono text-[11px] font-bold text-[#72E8AE]">
-                  CTECH · TÒA N02 LIVE
+                  {dbSource === 'none' ? 'CTECH · DỮ LIỆU MẪU' : 'CTECH · TOÀN KHU'}
                 </span>
               </div>
 
@@ -293,7 +293,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                 {/* Live Room Rows inside Neo-Brutalist Box */}
                 <div className="mt-4 space-y-2 rounded-xl border-2 border-[#042415] bg-[#ECFDF5] p-3">
                   {sampleRooms.slice(0, 3).map((r) => {
-                    const occ = getRoomOccupants(r.id).length;
+                    const occ = r.occupiedCount ?? getRoomOccupants(r.id).length;
                     const st = getRoomEffectiveStatus(r);
                     return (
                       <div
@@ -322,7 +322,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                 MV
               </div>
               <div className="text-xs">
-                <p className="font-medium text-[#042415]/65">Vừa xác thực cổng N02</p>
+                <p className="font-medium text-[#042415]/65">Minh họa thẻ sinh viên</p>
                 <p className="font-black text-[#042415]">{leader.name} · TT601-K16</p>
               </div>
             </div>
@@ -395,10 +395,10 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
         <div className="mx-auto max-w-7xl">
           <div className="text-center">
             <span className="inline-block rounded-full border-2 border-[#042415] bg-white px-4 py-1 font-mono text-xs font-black uppercase text-[#00703C]">
-              CẬP NHẬT TRỰC TIẾP · TÒA N02
+              KÝ TÚC XÁ CTECH
             </span>
             <h2 className="font-sd-display mt-3 text-3xl font-black uppercase tracking-tight text-[#042415] sm:text-5xl">
-              BẢNG GIÁ PHÒNG TÒA N02
+              BẢNG GIÁ PHÒNG TOÀN KHU
             </h2>
           </div>
 
@@ -428,9 +428,9 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
 
                   <div className="mt-5 border-y-2 border-[#042415] py-4">
                     <span className="font-mono text-3xl font-black text-[#042415]">
-                      {formatCurrency(tier.minPrice)}
+                      {tier.freeBeds ? formatCurrency(tier.minPrice) : 'Hết chỗ'}
                     </span>
-                    <span className="ml-1.5 text-xs font-bold text-[#042415]/70">/ tháng</span>
+                    <span className="ml-1.5 text-xs font-bold text-[#042415]/70">{tier.freeBeds ? "/ tháng" : ""}</span>
                   </div>
 
                   <ul className="mt-5 space-y-2.5 text-xs font-bold text-[#042415]/90">
@@ -448,7 +448,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
 
                 <button
                   type="button"
-                  onClick={() => selectTierAndScroll(tier.type)}
+                  disabled={!tier.freeBeds} onClick={() => selectTierAndScroll(tier.type)}
                   className="sd-lumina-hard mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-[#042415] text-sm font-extrabold text-white transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#00703C] hover:shadow-none"
                 >
                   <span>Chọn phòng {tier.type} giường</span>
@@ -500,17 +500,16 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
               <div className="mt-6 space-y-4 rounded-2xl border-2 border-[#042415] bg-white p-6 text-center">
                 <CheckCircle2 className="mx-auto h-10 w-10 text-[#00703C]" />
                 <p className="text-base font-black text-[#042415]">
-                  Đã ghi nhận đơn của {regSubmitted.fullName} ({regSubmitted.studentCode}) — Phòng{' '}
-                  {regSubmitted.roomType}G!
+                  {dbSource === 'none' ? 'Đã lưu trên thiết bị, chưa gửi Ban Quản lý. Đơn mẫu của' : 'Đã tiếp nhận đơn của'} {regSubmitted.fullName} ({regSubmitted.studentCode}) — Phòng{' '}
+                  {regSubmitted.roomType} giường. Mã đơn {regSubmitted.id}
                 </p>
                 <div className="flex flex-wrap justify-center gap-3">
                   <button
                     type="button"
-                    onClick={() => onOpenLogin('admin')}
-                    className="sd-lumina-hard inline-flex items-center gap-2 rounded-xl border-2 border-[#042415] bg-[#042415] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#00703C]"
+                    onClick={() => onOpenLogin('student')}
+                    className="rounded-xl bg-[#042415] px-4 py-3 text-white"
                   >
-                    <ShieldCheck className="h-4 w-4 text-[#72E8AE]" />
-                    Mở Ban Quản lý duyệt đơn
+                    Vào cổng sinh viên
                   </button>
                   <button
                     type="button"
@@ -543,13 +542,25 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                   <input
                     type="tel"
                     required
-                    value={regForm.phone}
+                    aria-label="Số điện thoại" value={regForm.phone}
                     onChange={(e) => setRegForm((p) => ({ ...p, phone: e.target.value }))}
                     placeholder="Số điện thoại *"
                     className="h-11 w-full rounded-xl border-2 border-[#042415] bg-white px-3.5 text-sm font-semibold text-[#042415] placeholder:text-[#042415]/45 focus:outline-none"
                   />
+                  <input required type="email" placeholder="Email liên hệ *" aria-label="Email liên hệ"
+                    value={regForm.email} onChange={e => setRegForm(p => ({ ...p, email: e.target.value }))}
+                    className="h-11 rounded-xl border-2 border-[#042415] px-3 text-sm text-[#042415]" />
+                  <input required placeholder="Lớp *" aria-label="Lớp" value={regForm.className}
+                    onChange={e => setRegForm(p => ({ ...p, className: e.target.value }))}
+                    className="h-11 rounded-xl border-2 border-[#042415] px-3 text-sm text-[#042415]" />
+                  <select required aria-label="Giới tính" value={regForm.gender}
+                    onChange={e => setRegForm(p => ({ ...p, gender: e.target.value as 'Nam' | 'Nữ' }))}
+                    className="h-11 rounded-xl border-2 border-[#042415] bg-white px-3 text-sm text-[#042415]">
+                    <option value="">Giới tính *</option><option>Nam</option><option>Nữ</option>
+                  </select>
                   <select
-                    value={regForm.preferredRoomType}
+                    aria-label="Loại phòng"
+                    value={roomType ?? ''}
                     onChange={(e) =>
                       setRegForm((p) => ({
                         ...p,
@@ -558,12 +569,11 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                     }
                     className="h-11 w-full rounded-xl border-2 border-[#042415] bg-white px-3 text-sm font-bold text-[#042415] focus:outline-none"
                   >
-                    <option value={8}>Phòng 8 giường (450.000đ)</option>
-                    <option value={6}>Phòng 6 giường (650.000đ)</option>
-                    <option value={4}>Phòng 4 giường (1.100.000đ)</option>
+                    {!choices.length && <option value="">Không còn phòng phù hợp</option>}
+                    {choices.map(c => <option key={c.type} value={c.type}>Phòng {c.type} giường · từ {formatCurrency(c.price)}</option>)}
                   </select>
                   <select
-                    value={regForm.preferredBuildingId}
+                    aria-label="Tòa nhà" value={building?.id ?? ""}
                     onChange={(e) =>
                       setRegForm((p) => ({ ...p, preferredBuildingId: e.target.value }))
                     }
@@ -576,7 +586,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                     ))}
                   </select>
                   <select
-                    value={regForm.faculty}
+                    aria-label="Khoa" value={regForm.faculty}
                     onChange={(e) => setRegForm((p) => ({ ...p, faculty: e.target.value }))}
                     className="h-11 w-full rounded-xl border-2 border-[#042415] bg-white px-3 text-sm font-bold text-[#042415] focus:outline-none"
                   >
@@ -588,14 +598,15 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
                   </select>
                 </div>
 
-                {regError && <p className="font-bold text-rose-700">{regError}</p>}
+                {dbError && <p role="alert">Không thể tải phòng. Vui lòng thử lại sau.</p>}
+                {regError && <p role="alert" className="font-bold text-rose-700">{regError}</p>}
 
                 <button
-                  type="submit"
+                  disabled={sending || !roomType} type="submit"
                   className="sd-lumina-hard inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#042415] bg-[#042415] text-sm font-black uppercase text-[#72E8AE] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-[#00703C] hover:text-white hover:shadow-none"
                 >
                   <Send className="h-4 w-4" />
-                  <span>Gửi đơn đăng ký Tòa N02</span>
+                  <span>{sending ? 'Đang gửi…' : 'Gửi đơn đăng ký ' + (building?.code ?? '')}</span>
                 </button>
               </form>
             )}

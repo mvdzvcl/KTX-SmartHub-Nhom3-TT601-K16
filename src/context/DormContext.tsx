@@ -1,3 +1,4 @@
+import { todayVN } from '../utils/calendar';
 import React, {
   createContext,
   useCallback,
@@ -31,7 +32,8 @@ import {
   type SupabaseConnectionResult,
 } from '../lib/supabaseClient';
 import {
-  fetchAllFromSupabase,
+  fetchAllFromSupabase, fetchCatalogue,
+  mapRegistrationToDb,
   seedSupabaseDatabase,
   syncBundleDiffToSupabase,
 } from '../services/dormRepository';
@@ -45,7 +47,6 @@ import {
   canToggleLaundryMachine,
   clampRoomIotState,
   computeRoomStatus,
-  formatIsoDateLocal,
   generateUniqueCode,
   getDueDateForMonth,
   hasDuplicateInvoiceForRoomMonth,
@@ -101,7 +102,7 @@ function generateId(prefix: string): string {
 }
 
 function todayIsoDate(): string {
-  return formatIsoDateLocal();
+  return todayVN();
 }
 
 function toHistoryMonthLabel(monthStr: string): string {
@@ -121,6 +122,16 @@ function safeArray<T>(value: unknown, fallback: T[]): T[] {
   return Array.isArray(value) ? (value as T[]) : fallback;
 }
 
+function relocateContract(contract: Contract, room: Room): Contract {
+  const transfers = contract.transfers ?? [];
+  return {
+    ...contract, roomId: room.id, monthlyRent: room.pricePerMonth,
+    transfers: contract.roomId === room.id ? transfers : [
+      ...transfers, { from: contract.roomId, to: room.id, date: todayIsoDate() },
+    ],
+  };
+}
+
 function syncRoomsWithStudents(rooms: Room[], students: Student[]): Room[] {
   const countMap = new Map<string, number>();
   for (const s of students) {
@@ -134,6 +145,10 @@ function syncRoomsWithStudents(rooms: Room[], students: Student[]): Room[] {
   });
 }
 
+function emptyBundle(): MockDataBundle {
+  return Object.fromEntries(Object.keys(INITIAL_MOCK_DATA).map(key => [key, []])) as unknown as MockDataBundle;
+}
+
 function loadInitialState(): PersistedState {
   const fallback: PersistedState = {
     data: {
@@ -144,6 +159,7 @@ function loadInitialState(): PersistedState {
     user: null,
   };
 
+  if (getSupabaseConfig().source !== 'none') return { ...fallback, data: emptyBundle() };
   if (typeof window === 'undefined') return fallback;
 
   try {
@@ -322,7 +338,7 @@ export interface DormContextValue {
     data: Omit<RegistrationApplication, 'id' | 'submittedAt' | 'status'> & {
       submittedAt?: string;
     }
-  ) => RegistrationApplication;
+  ) => Promise<RegistrationApplication | null>;
   approveRegistration: (appId: string, roomId: string, months?: number) => boolean;
   rejectRegistration: (appId: string, reason: string) => void;
 
@@ -415,6 +431,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastSyncedDataRef = useRef<MockDataBundle>(persisted.data);
   const dataRef = useRef<MockDataBundle>(persisted.data);
   const toastTimersRef = useRef<Map<string, number>>(new Map());
+  const sessionEpoch = useRef(0);
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const { data, theme, user } = persisted;
@@ -444,7 +461,11 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Persist to localStorage (always active as offline cache)
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+      if (getSupabaseConfig().source === 'none') {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+      } else {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
     } catch {
       // Ignore storage quota errors in private browsing
     }
@@ -455,6 +476,10 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const client = getSupabaseClient();
     const { data: authSub } = client
       ? client.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT') {
+            dbConnectedRef.current = false;
+            setPersisted(prev => prev.user ? { ...prev, data: emptyBundle(), user: null } : prev);
+          }
           if (event === 'PASSWORD_RECOVERY') {
             setIsPasswordRecovery(true);
             setPersisted((prev) => ({ ...prev, user: null }));
@@ -462,7 +487,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
       : { data: { subscription: null } };
 
-    if (!ALLOW_ADMIN_PORTAL || (typeof window !== 'undefined' && window.location.hash.includes('type=recovery'))) {
+    if (!client || (typeof window !== 'undefined' && window.location.hash.includes('type=recovery'))) {
       return () => {
         authSub?.subscription?.unsubscribe();
       };
@@ -470,8 +495,19 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let cancelled = false;
     (async () => {
-      const res = await verifyAdminSession();
-      if (cancelled) return;
+      const res = await verifyAdminSession(ALLOW_STUDENT_PORTAL);
+      if (cancelled || (res.ok && !ALLOW_ADMIN_PORTAL)) return;
+      if (!res.ok && ALLOW_STUDENT_PORTAL) {
+        const { data: session } = await client.auth.getSession();
+        const account = session.session?.user;
+        if (cancelled || !account?.email) return;
+        const email = account.email;
+        const name = account.user_metadata?.full_name || email;
+        setPersisted(prev => prev.user ? prev : { ...prev, user: {
+          role: 'student', email, name, title: 'Sinh viên', avatarInitials: getInitials(name),
+        } });
+        return;
+      }
       if (res.ok && res.user) {
         const verifiedAdmin: AuthUser = {
           role: 'admin',
@@ -503,100 +539,40 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (cfg.source === 'none') return;
 
     let cancelled = false;
+    sessionEpoch.current++;
+    dbConnectedRef.current = false;
     setDbStatus('connecting');
     setDbSource(cfg.source);
     setDbUrl(cfg.url);
-
+    setDbMode('supabase');
+    const client = getSupabaseClient();
+    if (!client) {
+      setDbStatus('error');
+      return;
+    }
     (async () => {
-      const check = await testSupabaseConnection();
-      if (cancelled) return;
-
-      if (!check.ok) {
-        dbConnectedRef.current = false;
-        setDbMode('local');
+      try {
+        const catalogue = user?.role === 'admin' ? null : await fetchCatalogue(client);
+        const { bundle } = user ? await fetchAllFromSupabase(client) : { bundle: emptyBundle() };
+        if (catalogue) Object.assign(bundle, catalogue);
+        if (cancelled) return;
+        const loaded = { ...bundle, rooms: catalogue?.rooms ?? syncRoomsWithStudents(bundle.rooms, bundle.students) };
+        skipNextSyncRef.current = true;
+        lastSyncedDataRef.current = loaded;
+        dataRef.current = loaded;
+        dbConnectedRef.current = true;
+        setPersisted(prev => ({ ...prev, data: loaded }));
+        setDbError(null);
+        setDbStatus('connected');
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        if (cancelled) return;
         setDbStatus('error');
-        setDbError(check.error ?? 'Không thể kết nối tới Supabase.');
-        return;
-      }
-
-      const client = getSupabaseClient();
-      if (!client) return;
-
-      dbConnectedRef.current = true;
-      setDbMode('supabase');
-      setDbError(null);
-
-      if (check.hasData) {
-        try {
-          const { bundle, isEmpty } = await fetchAllFromSupabase(client);
-          if (cancelled) return;
-          if (!isEmpty) {
-            const normalized: MockDataBundle = {
-              ...bundle,
-              rooms: syncRoomsWithStudents(bundle.rooms, bundle.students),
-              gateCheckIns:
-                bundle.gateCheckIns.length > 0
-                  ? bundle.gateCheckIns
-                  : INITIAL_MOCK_DATA.gateCheckIns,
-              passRequests:
-                bundle.passRequests.length > 0
-                  ? bundle.passRequests
-                  : INITIAL_MOCK_DATA.passRequests,
-              laundryMachines:
-                bundle.laundryMachines.length > 0
-                  ? bundle.laundryMachines
-                  : INITIAL_MOCK_DATA.laundryMachines,
-              facilityBookings:
-                bundle.facilityBookings.length > 0
-                  ? bundle.facilityBookings
-                  : INITIAL_MOCK_DATA.facilityBookings,
-              marketPosts:
-                bundle.marketPosts.length > 0
-                  ? bundle.marketPosts
-                  : INITIAL_MOCK_DATA.marketPosts,
-              roomNotes:
-                bundle.roomNotes.length > 0
-                  ? bundle.roomNotes
-                  : INITIAL_MOCK_DATA.roomNotes,
-              roomIotStates:
-                bundle.roomIotStates.length > 0
-                  ? bundle.roomIotStates
-                  : INITIAL_MOCK_DATA.roomIotStates,
-            };
-            skipNextSyncRef.current = true;
-            lastSyncedDataRef.current = normalized;
-            dataRef.current = normalized;
-            setPersisted((prev) => ({ ...prev, data: normalized }));
-          }
-          setLastSyncedAt(new Date().toISOString());
-          setDbStatus('connected');
-        } catch (err) {
-          if (cancelled) return;
-          setDbStatus('error');
-          setDbError(err instanceof Error ? err.message : 'Lỗi tải dữ liệu từ Supabase.');
-        }
-      } else {
-        // Fresh empty Supabase DB: automatically seed demo dataset so cloud DB is live immediately
-        try {
-          setDbStatus('syncing');
-          const seedPayload = lastSyncedDataRef.current;
-          await seedSupabaseDatabase(client, seedPayload);
-          if (cancelled) return;
-          lastSyncedDataRef.current = seedPayload;
-          setLastSyncedAt(new Date().toISOString());
-          setDbStatus('connected');
-        } catch (err) {
-          if (cancelled) return;
-          setDbStatus('connected');
-          setDbError(err instanceof Error ? err.message : null);
-        }
+        setDbError(err instanceof Error ? err.message : 'Không tải được dữ liệu.');
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => { cancelled = true; dbConnectedRef.current = false; };
+  }, [user?.email, user?.role]);
 
   // Incremental sync to Supabase whenever data changes in Supabase mode
   useEffect(() => {
@@ -617,16 +593,15 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    const prevSnapshot = lastSyncedDataRef.current;
+    const epoch = sessionEpoch.current;
     const nextSnapshot = data;
-    lastSyncedDataRef.current = nextSnapshot;
-
     syncQueueRef.current = syncQueueRef.current.then(async () => {
-      if (!dbConnectedRef.current) return;
+      if (!dbConnectedRef.current || sessionEpoch.current !== epoch || !user) return;
       setDbStatus('syncing');
-      const res = await syncBundleDiffToSupabase(client, prevSnapshot, nextSnapshot);
-      if (!dbConnectedRef.current) return;
+      const res = await syncBundleDiffToSupabase(client, lastSyncedDataRef.current, nextSnapshot, user.role === 'student');
+      if (!dbConnectedRef.current || sessionEpoch.current !== epoch) return;
       if (res.ok) {
+        lastSyncedDataRef.current = nextSnapshot;
         setDbStatus('connected');
         setDbError(null);
         if (res.syncedOperations > 0) {
@@ -637,7 +612,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDbError(res.error ?? 'Đồng bộ lên Supabase thất bại.');
       }
     });
-  }, [data]);
+  }, [data, user]);
 
   const removeToast = useCallback((id: string) => {
     const timerId = toastTimersRef.current.get(id);
@@ -698,6 +673,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const currentStudent = useMemo<Student | null>(() => {
     if (!user || user.role !== 'student') return null;
+    if (dbSource !== 'none' && data.students.length === 1) return data.students[0];
     if (user.studentId) {
       const found = data.students.find((s) => s.id === user.studentId);
       if (found) return found;
@@ -706,7 +682,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (s) => s.email.trim().toLowerCase() === user.email.trim().toLowerCase()
     );
     return emailMatch ?? null;
-  }, [user, data.students]);
+  }, [user, data.students, dbSource]);
 
   // Lookup helpers
   const getRoomOccupants = useCallback(
@@ -723,7 +699,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const occupantCount = data.students.filter(
         (s) => s.roomId === room.id && s.status !== 'checked_out'
       ).length;
-      return computeRoomStatus(room, occupantCount);
+      return computeRoomStatus(room, room.occupiedCount ?? occupantCount);
     },
     [data.students]
   );
@@ -839,7 +815,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // 2. Demo Student fallback ONLY (strictly NEVER grants Admin access)
-      if (ALLOW_STUDENT_PORTAL && password === 'sv2026@demo') {
+      if (getSupabaseConfig().source === 'none' && ALLOW_STUDENT_PORTAL && password === 'sv2026@demo') {
         const matchedStudent = data.students.find(
           (s) =>
             s.email.toLowerCase() === trimmedId.toLowerCase() ||
@@ -1020,6 +996,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsStudent = useCallback(
     (studentId?: string) => {
+      if (getSupabaseConfig().source !== 'none') return;
       if (!ALLOW_STUDENT_PORTAL) {
         addToast({
           type: 'warning',
@@ -1058,7 +1035,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchRole = useCallback(
     (role: 'student', studentId?: string) => {
-      if (role !== 'student' || !ALLOW_STUDENT_PORTAL) return;
+      if (getSupabaseConfig().source !== 'none' || role !== 'student' || !ALLOW_STUDENT_PORTAL) return;
       const target =
         (studentId ? data.students.find((s) => s.id === studentId) : undefined) ??
         data.students.find((s) => s.id === 'st-01') ??
@@ -1080,8 +1057,9 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(() => {
+    dbConnectedRef.current = false;
     void signOutAdminSession();
-    setPersisted((prev) => ({ ...prev, user: null }));
+    setPersisted(prev => ({ ...prev, user: null, data: getSupabaseConfig().source === 'none' ? prev.data : emptyBundle() }));
     setGlobalSearch('');
     setActivePage('dashboard');
     addToast({
@@ -1302,7 +1280,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const nextContracts: Contract[] = hasOpenContract
           ? prevData.contracts.map((c) =>
               c.studentId === studentId && c.status !== 'terminated'
-                ? { ...c, roomId, monthlyRent: rTarget.pricePerMonth }
+                ? relocateContract(c, rTarget)
                 : c
             )
           : [
@@ -1412,7 +1390,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         const nextContracts = prevData.contracts.map((c) =>
           c.studentId === studentId && c.status !== 'terminated'
-            ? { ...c, roomId: newRoomId, monthlyRent: rTarget.pricePerMonth }
+            ? relocateContract(c, rTarget)
             : c
         );
         return {
@@ -1721,11 +1699,11 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Registrations & Contracts
   const submitRegistration = useCallback(
-    (
+    async (
       input: Omit<RegistrationApplication, 'id' | 'submittedAt' | 'status'> & {
         submittedAt?: string;
       }
-    ): RegistrationApplication => {
+    ): Promise<RegistrationApplication | null> => {
       const normalized: RegistrationApplication = {
         ...input,
         id: '',
@@ -1746,7 +1724,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
           title: 'Thiếu thông tin đăng ký',
           message: 'Vui lòng nhập đầy đủ Họ và tên và Mã số sinh viên.',
         });
-        return normalized;
+        return null;
       }
       if (normalized.phone && !isValidVietnamPhone(normalized.phone)) {
         addToast({
@@ -1754,7 +1732,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
           title: 'Số điện thoại không hợp lệ',
           message: 'Vui lòng kiểm tra lại số điện thoại liên hệ.',
         });
-        return normalized;
+        return null;
       }
       if (normalized.email && !isValidEmail(normalized.email)) {
         addToast({
@@ -1762,10 +1740,30 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
           title: 'Email không hợp lệ',
           message: 'Vui lòng kiểm tra lại địa chỉ email.',
         });
-        return normalized;
+        return null;
       }
 
       const created: RegistrationApplication = { ...normalized, id: generateId('reg') };
+      if (getSupabaseConfig().source !== 'none') {
+        try {
+          const client = getSupabaseClient();
+          if (!client || !dbConnectedRef.current) throw new Error();
+          const epoch = sessionEpoch.current;
+          const { error } = await client.from('registrations').insert(mapRegistrationToDb(created));
+          if (error) throw error;
+          if (user && dbConnectedRef.current && epoch === sessionEpoch.current) {
+            lastSyncedDataRef.current = { ...lastSyncedDataRef.current,
+              registrations: [created, ...lastSyncedDataRef.current.registrations] };
+            setPersisted(prev => ({ ...prev, data: { ...prev.data,
+              registrations: [created, ...prev.data.registrations] } }));
+          }
+          addToast({ type: 'success', title: 'Đã tiếp nhận đơn', message: created.id });
+          return created;
+        } catch {
+          addToast({ type: 'error', title: 'Chưa gửi được đơn', message: 'Kiểm tra kết nối và thử lại.' });
+          return null;
+        }
+      }
       pushNotification(
         (prev) => ({
           ...prev,
@@ -1780,12 +1778,12 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       addToast({
         type: 'success',
-        title: 'Gửi đơn đăng ký thành công',
-        message: 'Đơn đã được chuyển tới Ban Quản lý KTX để xét duyệt.',
+        title: 'Đã lưu đơn mẫu trên thiết bị',
+        message: 'Chưa gửi đến Ban Quản lý.',
       });
       return created;
     },
-    [addToast, pushNotification]
+    [addToast, pushNotification, user]
   );
 
   const approveRegistration = useCallback(
@@ -1841,7 +1839,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
             studentCode: aTarget.studentCode,
             fullName: aTarget.fullName,
             gender: aTarget.gender,
-            dateOfBirth: '2006-08-15',
+            dateOfBirth: '',
             className: aTarget.className,
             faculty: aTarget.faculty,
             cccd: aTarget.cccd,
@@ -2470,6 +2468,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markInvoicePaid = useCallback(
     (invoiceId: string, method: 'Chuyển khoản QR' | 'Tiền mặt' = 'Chuyển khoản QR') => {
       const current = dataRef.current;
+      if (user?.role !== 'admin') return;
       const target = current.invoices.find((inv) => inv.id === invoiceId);
       const check = canMarkInvoicePaid(target);
       if (!check.ok || !target) {
@@ -2545,7 +2544,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         message: `Hóa đơn ${target.invoiceCode} đã được gạch nợ (${method}).`,
       });
     },
-    [addToast]
+    [addToast, user?.role]
   );
 
   // Operations: Maintenance, Violations, Announcements
@@ -2816,7 +2815,7 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
         now.getMinutes()
       ).padStart(2, '0')}`;
       const onTime = now.getHours() < 23;
-      const valid = Boolean(studentId.trim() && roomId.trim());
+      const valid = getSupabaseConfig().source === 'none' && Boolean(studentId.trim() && roomId.trim());
       const entry: GateCheckIn = {
         id: valid ? generateId('gc') : '',
         studentId,
@@ -3308,18 +3307,18 @@ export const DormProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const disconnectSupabase = useCallback(() => {
-    clearRuntimeSupabaseConfig();
     dbConnectedRef.current = false;
-    setDbMode('local');
-    setDbStatus('local');
-    setDbSource('none');
-    setDbUrl('');
+    sessionEpoch.current++;
+    void signOutAdminSession();
+    clearRuntimeSupabaseConfig();
+    const cfg = getSupabaseConfig();
+    setDbMode(cfg.source === 'none' ? 'local' : 'supabase');
+    setDbStatus(cfg.source === 'none' ? 'local' : 'connecting');
+    setDbSource(cfg.source);
+    setDbUrl(cfg.url);
     setDbError(null);
-    addToast({
-      type: 'info',
-      title: 'Đã chuyển về LocalStorage',
-      message: 'Ứng dụng tiếp tục lưu dữ liệu cục bộ trên trình duyệt.',
-    });
+    setPersisted(loadInitialState());
+    addToast({ type: 'info', title: 'Đã ngắt kết nối tùy chỉnh', message: 'Đã đóng phiên làm việc.' });
   }, [addToast]);
 
   const pullFromSupabase = useCallback(async (): Promise<boolean> => {

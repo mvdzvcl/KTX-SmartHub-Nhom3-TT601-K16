@@ -329,11 +329,11 @@ const MOBILE_EASE = [0.22, 1, 0.36, 1] as const;
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-medium text-sky-200">Lần quét gần nhất</p>
               <p className="truncate font-mono text-xs font-bold text-white">
-                {latestGate?.timestamp ?? '2026-12-23 21:42'}
+                {latestGate?.timestamp ?? 'Chưa có lượt quét'}
               </p>
               <p className="truncate text-[10px] text-slate-300">
-                {latestGate?.gateName ?? 'Cổng chính Tòa A1 · NFC'} ·{' '}
-                {latestGate?.direction === 'out' ? 'Đã ra ngoài' : 'Đang trong KTX'}
+                {latestGate?.gateName ?? 'Chưa xác định'} ·{' '}
+                {!latestGate ? '' : latestGate?.direction === 'out' ? 'Đã ra ngoài' : 'Đang trong KTX'}
               </p>
             </div>
           </div>
@@ -347,7 +347,7 @@ const MOBILE_EASE = [0.22, 1, 0.36, 1] as const;
               className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#0ea5e9] via-[#2563eb] to-[#4f46e5] text-xs font-bold text-white shadow-[0_10px_24px_-6px_rgba(37,99,235,0.8)]"
             >
               <ScanLine className="h-4 w-4" />
-              <span>Quét cổng NFC</span>
+              <span>{myRoom?.occupiedCount === undefined ? 'Quét mẫu' : 'Thẻ ra vào'}</span>
             </motion.button>
             <motion.button
               type="button"
@@ -490,7 +490,7 @@ const MOBILE_EASE = [0.22, 1, 0.36, 1] as const;
               ))}
             </div>
             <span className="font-mono text-sm font-bold text-[#0f172a] dark:text-white">
-              {orderedOccupants.length}/{bedCapacity} SV
+              {myRoom?.occupiedCount ?? orderedOccupants.length}/{bedCapacity} SV
             </span>
           </div>
           <p className="mt-1 truncate text-[10px] text-[#64748b] dark:text-slate-400">
@@ -536,7 +536,7 @@ const MOBILE_EASE = [0.22, 1, 0.36, 1] as const;
                 Blender 3D · Logo CTECH
               </span>
               <h2 className="mt-1 truncate text-sm font-bold text-white">
-                Tòa N02 &amp; Phòng ở 8 giường 3D
+                Tòa nhà và phòng ở 3D
               </h2>
             </div>
           </div>

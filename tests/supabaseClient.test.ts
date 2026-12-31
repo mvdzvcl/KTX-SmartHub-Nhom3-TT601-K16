@@ -113,9 +113,9 @@ describe('supabaseClient (mocked auth & storage)', () => {
   it('sanitizes auth redirectTo against open redirects and dangerous schemes', async () => {
     const mod = await import('../src/lib/supabaseClient');
     expect(mod.sanitizeRedirectTo('https://ktx.example.edu.vn/reset')).toBe(
-      'https://ktx.example.edu.vn'
+      'https://ktx.example.edu.vn/reset'
     );
-    expect(mod.sanitizeRedirectTo('/callback')).toBe('https://ktx.example.edu.vn');
+    expect(mod.sanitizeRedirectTo('/callback/')).toBe('https://ktx.example.edu.vn/callback/');
     expect(mod.sanitizeRedirectTo('https://evil.example.com')).toBeUndefined();
     expect(mod.sanitizeRedirectTo('//evil.example.com')).toBeUndefined();
     expect(mod.sanitizeRedirectTo('javascript:alert(1)')).toBeUndefined();

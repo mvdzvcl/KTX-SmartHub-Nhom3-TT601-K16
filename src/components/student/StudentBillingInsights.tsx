@@ -1,3 +1,4 @@
+import { todayVN } from '../../utils/calendar';
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -55,7 +56,7 @@ export const StudentBillingInsights: React.FC<StudentBillingInsightsProps> = ({
 
   const daysUntilDue = (() => {
     const due = new Date(latest.dueDate).getTime();
-    const now = new Date('2026-12-24').getTime();
+    const now = new Date(todayVN()).getTime();
     if (Number.isNaN(due)) return 7;
     return Math.ceil((due - now) / (1000 * 60 * 60 * 24));
   })();

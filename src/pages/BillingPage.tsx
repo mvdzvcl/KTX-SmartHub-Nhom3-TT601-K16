@@ -1,3 +1,4 @@
+import { currentMonth } from '../utils/calendar';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -199,7 +200,7 @@ function getInvoiceStatusMeta(status: InvoiceStatus) {
 
 export function BillingPage() {
   const {
-    user,
+    user, dbSource,
     theme,
     currentStudent,
     globalSearch,
@@ -219,6 +220,7 @@ export function BillingPage() {
   } = useDorm();
 
   const isAdmin = user?.role === "admin";
+  const demo = dbSource === "none";
   const [payConfettiKey, setPayConfettiKey] = useState<number>(0);
 
   const handleExportInvoicesCsv = (targetInvoices: Invoice[], label: string) => {
@@ -286,7 +288,7 @@ export function BillingPage() {
   const [studentStatusFilter, setStudentStatusFilter] = useState<string>("all");
 
   // Utility Readings Filters
-  const [utilityMonth, setUtilityMonth] = useState<string>("2026-12");
+  const [utilityMonth, setUtilityMonth] = useState<string>(currentMonth());
   const [utilityBuilding, setUtilityBuilding] = useState<string>("all");
   const [utilityBilledFilter, setUtilityBilledFilter] = useState<
     "all" | "unbilled" | "billed"
@@ -306,7 +308,7 @@ export function BillingPage() {
   const [isUtilityModalOpen, setIsUtilityModalOpen] = useState<boolean>(false);
   const [readingForm, setReadingForm] = useState({
     roomId: "",
-    month: "2026-12",
+    month: currentMonth(),
     prevElectricity: 1200,
     currElectricity: 1320,
     electricityRate: 3500,
@@ -327,13 +329,13 @@ export function BillingPage() {
 
   // Available months sorted desc
   const availableMonths = useMemo(() => {
-    const set = new Set<string>(["2026-12", "2026-11"]);
+    const set = new Set<string>([currentMonth()]);
     invoices.forEach((inv) => set.add(inv.month));
     utilityReadings.forEach((r) => set.add(r.month));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [invoices, utilityReadings]);
 
-  const latestMonth = availableMonths[0] || "2026-12";
+  const latestMonth = availableMonths[0] || currentMonth();
 
   // Live invoice lookup so modals always reflect live paid status after clicking pay
   const qrInvoice = useMemo(
@@ -567,7 +569,7 @@ export function BillingPage() {
 
     setReadingForm({
       roomId,
-      month: utilityMonth === "all" ? "2026-12" : utilityMonth,
+      month: utilityMonth === "all" ? currentMonth() : utilityMonth,
       prevElectricity: prevE,
       currElectricity: prevE + 110,
       electricityRate: latestForRoom?.electricityRate || 3500,
@@ -727,7 +729,7 @@ export function BillingPage() {
       ? `KTX ${qrInvoice.invoiceCode} ${qrRoom?.code || ""}`.trim()
       : "";
     const qrPayload = qrInvoice
-      ? buildVietQrPayload(qrInvoice, qrRoom?.code || "KTX")
+      ? demo ? "DEMO " + qrInvoice.invoiceCode : buildVietQrPayload(qrInvoice, qrRoom?.code || "KTX")
       : "";
 
     const printRoom = printInvoice
@@ -761,7 +763,7 @@ export function BillingPage() {
         ? Math.round(printInvoice.waterFee / printInvoice.waterUsage)
         : 15000);
     const printQrPayload = printInvoice
-      ? buildVietQrPayload(printInvoice, printRoom?.code || "KTX")
+      ? demo ? "DEMO " + printInvoice.invoiceCode : buildVietQrPayload(printInvoice, printRoom?.code || "KTX")
       : "";
 
     return (
@@ -770,7 +772,7 @@ export function BillingPage() {
         <Modal
           isOpen={Boolean(qrInvoice)}
           onClose={() => setQrInvoiceId(null)}
-          title="Thanh toán hóa đơn bằng mã VietQR"
+          title="VietQR · Thanh toán cả phòng"
           subtitle={
             qrInvoice
               ? `${qrInvoice.invoiceCode} · Phòng ${qrRoom?.code || "---"} · ${formatMonthLabel(qrInvoice.month)}`
@@ -783,7 +785,7 @@ export function BillingPage() {
                 <Button variant="outline" onClick={() => setQrInvoiceId(null)}>
                   Đóng
                 </Button>
-                {qrInvoice.status !== "paid" && (
+                {isAdmin && qrInvoice.status !== "paid" && (
                   <Button
                     variant="success"
                     icon={<CheckCircle2 className="h-4 w-4" />}
@@ -792,7 +794,7 @@ export function BillingPage() {
                       setPayConfettiKey((k) => k + 1);
                     }}
                   >
-                    Xác nhận đã thanh toán qua QR
+                    Đã đối soát và nhận đủ tiền
                   </Button>
                 )}
               </div>
@@ -801,6 +803,11 @@ export function BillingPage() {
         >
           {qrInvoice && (
             <div className="space-y-5">
+              {!isAdmin && qrInvoice.status !== 'paid' && (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+                  Số tiền cả phòng {formatCurrency(qrInvoice.totalAmount)}. {demo ? 'Mô phỏng, không chuyển tiền.' : 'Sau khi chuyển khoản, vui lòng chờ Ban quản lý đối soát.'}
+                </p>
+              )}
               {qrInvoice.status === "paid" && (
                 <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300">
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -851,7 +858,7 @@ export function BillingPage() {
                   </div>
 
                   <p className="mt-3 text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Mở ứng dụng Ngân hàng hoặc Ví điện tử để quét mã
+                    {demo ? "Mã mẫu · Không chuyển tiền" : "Mở ứng dụng ngân hàng để quét mã"}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                     {qrBuilding?.name} · Phòng {qrRoom?.code}
@@ -889,12 +896,12 @@ export function BillingPage() {
                         </dt>
                         <dd className="flex items-center gap-2">
                           <span className="font-mono font-medium text-slate-900 dark:text-white">
-                            {BANK_INFO.accountDisplay}
+                            {demo ? "Mô phỏng" : BANK_INFO.accountDisplay}
                           </span>
                           <button
                             type="button"
                             onClick={() =>
-                              handleCopy("acc", BANK_INFO.accountNumber)
+                              handleCopy("acc", demo ? "DEMO" : BANK_INFO.accountNumber)
                             }
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:text-blue-700 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200 dark:hover:border-blue-400"
                             title="Sao chép số tài khoản"
@@ -1314,7 +1321,7 @@ export function BillingPage() {
                     </p>
                     <p>
                       {BANK_INFO.bankShort} · STK:{" "}
-                      <strong>{BANK_INFO.accountDisplay}</strong>
+                      <strong>{demo ? "Mô phỏng" : BANK_INFO.accountDisplay}</strong>
                     </p>
                     <p>
                       Nội dung:{" "}
@@ -1421,7 +1428,7 @@ export function BillingPage() {
         {/* Living Emerald Aurora Header */}
         <StudentPageBanner
           theme="emerald"
-          badge="Cổng thanh toán VietQR tự động"
+          badge="VietQR · Ban quản lý xác nhận thu"
           title="Hóa đơn & thanh toán KTX"
           subtitle="Tra cứu chi tiết tiền phòng, điện nước hàng tháng, mức chia theo đầu người và thanh toán nhanh qua mã VietQR"
           stats={[
@@ -1662,7 +1669,7 @@ export function BillingPage() {
           <StudentBillingInsights
             studentInvoices={studentInvoices}
             occupantsCount={
-              studentRoom ? getRoomOccupants(studentRoom.id).length : 1
+              studentRoom ? studentRoom.occupiedCount ?? getRoomOccupants(studentRoom.id).length : 1
             }
             isDark={theme === "dark"}
             onPayInvoice={(id) => setQrInvoiceId(id)}
@@ -1883,7 +1890,7 @@ export function BillingPage() {
                             {(() => {
                               const occCount = Math.max(
                                 1,
-                                getRoomOccupants(inv.roomId).length,
+                                getRoomById(inv.roomId)?.occupiedCount ?? getRoomOccupants(inv.roomId).length,
                               );
                               return (
                                 <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">

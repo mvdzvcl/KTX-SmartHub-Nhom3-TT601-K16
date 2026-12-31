@@ -69,6 +69,8 @@ interface Student3DCampusModelProps {
   buildings: CampusBuilding3DInfo[];
   myBuildingCode?: string;
   myRoomCode?: string;
+  initialBed?: number;
+  onBedChange?: (bed: number) => void;
   myFloor?: number;
   onSelectBuilding?: (buildingCode: string) => void;
   onOpenRoomsPage?: () => void;
@@ -253,6 +255,8 @@ const ThreeCtechN02Viewport: React.FC<{
   roomPins: RoomPin3DDescriptor[];
   selectedFloor: number | null;
   selectedRoomId: string | null;
+  bedCount: number;
+  isMyRoom: boolean;
   activeRoomOccupiedCount: number;
   selectedBedNumber: number | null;
   onSelectRoomPin: (room: CampusRoom3DItem) => void;
@@ -268,6 +272,7 @@ const ThreeCtechN02Viewport: React.FC<{
   roomPins,
   selectedFloor,
   selectedRoomId,
+  bedCount, isMyRoom,
   activeRoomOccupiedCount,
   selectedBedNumber,
   onSelectRoomPin,
@@ -373,7 +378,7 @@ const ThreeCtechN02Viewport: React.FC<{
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initProf.exposure;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     // Cinematic HDR EffectComposer (4x WebGL2 MSAA + UnrealBloomPass + ACES OutputPass!)
     const composerTarget = new THREE.WebGLRenderTarget(width, height, {
@@ -763,10 +768,10 @@ const ThreeCtechN02Viewport: React.FC<{
           const bedOrbGeo = new THREE.OctahedronGeometry(0.14, 1);
           extraDisposables.push(bedOrbGeo);
 
-          bedCoords.forEach(([bx, by, bz], idx) => {
+          bedCoords.slice(0, bedCount).forEach(([bx, by, bz], idx) => {
             const bedNum = idx + 1;
             const isOccupied = bedNum <= activeRoomOccupiedRef.current;
-            const isMine = bedNum === 1;
+            const isMine = isMyRoom && bedNum === 1;
             const hex = isMine ? 0xfacc15 : isOccupied ? 0x10b981 : 0x38bdf8;
             const mat = new THREE.MeshStandardMaterial({
               color: hex,
@@ -917,14 +922,15 @@ const ThreeCtechN02Viewport: React.FC<{
 
     let rafId = 0;
     let lastMood: CtechLightingMood = moodRef.current;
-    const clock = new THREE.Clock();
+    const clock = new THREE.Timer();
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
       if (!inView || docHidden) return;
 
+      clock.update();
       const dt = Math.min(0.05, clock.getDelta());
-      const elapsed = clock.elapsedTime;
+      const elapsed = clock.getElapsed();
 
       // Sync Camera Quick Preset clicks (Toàn cảnh / Sảnh chính / Trên cao / Mặt sau)
       if (presetTickRef.current !== lastAppliedPresetTick) {
@@ -1120,6 +1126,7 @@ const ThreeCtechN02Viewport: React.FC<{
       }
       extraDisposables.forEach((d) => d.dispose());
       particles.dispose();
+      clock.dispose();
       skyDome.dispose();
       bloomPass.dispose();
       composer.dispose();
@@ -1129,7 +1136,7 @@ const ThreeCtechN02Viewport: React.FC<{
       built.disposables.forEach((d) => d.dispose());
       renderer.dispose();
     };
-  }, [sceneMode]);
+  }, [sceneMode, bedCount, isMyRoom]);
 
   return (
     <div
@@ -1142,7 +1149,8 @@ const ThreeCtechN02Viewport: React.FC<{
 
 export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
   buildings,
-  myRoomCode = 'A1-101',
+  initialBed = 1, onBedChange,
+  myRoomCode = '',
   myFloor = 1,
   onOpenRoomsPage,
   heightClassName = 'h-[430px] sm:h-[560px]',
@@ -1155,11 +1163,11 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
   const [lightingMood, setLightingMood] = useState<CtechLightingMood>('day');
-  const [activeDoorLabel, setActiveDoorLabel] = useState<string>(myRoomCode || 'A1-101');
+  const [activeDoorLabel, setActiveDoorLabel] = useState<string>(myRoomCode);
   const [activeRoomDetail, setActiveRoomDetail] = useState<CampusRoom3DItem | null>(null);
   const [selectedFloor, setSelectedFloor] = useState<number | null>(null);
   const [selectedRoomPin, setSelectedRoomPin] = useState<CampusRoom3DItem | null>(null);
-  const [selectedBedNumber, setSelectedBedNumber] = useState<number | null>(1);
+  const [selectedBedNumber, setSelectedBedNumber] = useState<number | null>(initialBed);
   const [zoomTick, setZoomTick] = useState<number>(0);
   const [glbState, setGlbState] = useState<GlbLoadState>('loading');
   const [glbProgress, setGlbProgress] = useState<number>(10);
@@ -1173,22 +1181,6 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
       const fl = Math.max(1, Math.min(4, r.floor || 1));
       const list = byFloor.get(fl)!;
       if (list.length < 6) list.push(r);
-    });
-
-    [1, 2, 3, 4].forEach((fl) => {
-      const list = byFloor.get(fl)!;
-      while (list.length < 4) {
-        const idx = list.length + 1;
-        list.push({
-          id: `n02-demo-${fl}-${idx}`,
-          code: `B ${fl}0${idx + 4}`,
-          floor: fl,
-          capacity: 8,
-          occupied: idx === 2 ? 8 : 5 + (idx % 3),
-          pricePerMonth: 650000,
-          status: idx === 2 ? 'full' : idx === 3 ? 'almost_full' : 'available',
-        });
-      }
     });
 
     const descriptors: RoomPin3DDescriptor[] = [];
@@ -1205,6 +1197,15 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
     });
     return descriptors;
   }, [buildings, myRoomCode]);
+
+  const detail = buildings.flatMap(b => b.rooms ?? []).find(r => r.code === activeDoorLabel) ?? activeRoomDetail;
+  const bedCount = Math.min(8, detail?.capacity ?? 0);
+  const isMyRoom = Boolean(myRoomCode && activeDoorLabel === myRoomCode);
+  const chooseBed = (n: number) => {
+    if (n < 1 || n > bedCount) return;
+    setSelectedBedNumber(n);
+    if (isMyRoom) onBedChange?.(n);
+  };
 
   const visibleFloorRooms = useMemo(() => {
     if (selectedFloor === null) return roomPins.slice(0, 5).map((p) => p.room);
@@ -1234,13 +1235,14 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
     setActiveDoorLabel(room.code);
     setActiveRoomDetail(room);
     setSelectedBedNumber(1);
+    if (room.code === myRoomCode) onBedChange?.(1);
     setSceneMode('room');
   };
 
   const sceneCaption =
     sceneMode === 'ai_glb'
       ? 'Sa bàn Blender 3D full Tòa N02 & Quảng trường Biểu tượng CTECH · Chọn tầng T1–T4 để xem & bước vào phòng 3D!'
-      : `Phòng ở cắt lớp Blender 3D (${activeDoorLabel}) · 4 giường tầng (8 chỗ) · Bấm từng chấm giường G1–G8 để xem chi tiết!`;
+      : `Phòng ở cắt lớp Blender 3D (${activeDoorLabel}) · ${bedCount} chỗ · Nội thất minh họa`;
 
   return (
     <motion.section
@@ -1424,10 +1426,11 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
             roomPins={roomPins}
             selectedFloor={selectedFloor}
             selectedRoomId={selectedRoomPin?.id ?? null}
-            activeRoomOccupiedCount={activeRoomDetail?.occupied ?? 5}
+            bedCount={bedCount} isMyRoom={isMyRoom}
+            activeRoomOccupiedCount={detail?.occupied ?? 0}
             selectedBedNumber={selectedBedNumber}
             onSelectRoomPin={handleSelectRoomPin}
-            onSelectBedPin={setSelectedBedNumber}
+            onSelectBedPin={chooseBed}
             onGlbLoadState={handleGlbLoadState}
           />
         </ThreeCanvasBoundary>
@@ -1490,7 +1493,7 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
                 <span>
                   {sceneMode === 'ai_glb'
                     ? 'Chọn T1–T4 hoặc chấm phòng phát sáng để soi chi tiết & bước vào Phòng 3D!'
-                    : 'Bấm các chấm giường G1–G8 để xem vị trí giường · Kéo xoay 360°'}
+                    : 'Bấm các chấm giường để xem vị trí giường · Kéo xoay 360°'}
                 </span>
               </div>
             )}
@@ -1715,24 +1718,24 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
                 <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-100/90">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   <span>
-                    {selectedBedNumber === 1
+                    {detail?.status === 'maintenance' ? 'Phòng đang bảo trì' : isMyRoom && selectedBedNumber === 1
                       ? 'Vị trí của bạn · Gần bàn học & tủ cá nhân'
-                      : selectedBedNumber <= (activeRoomDetail?.occupied ?? 5)
+                      : selectedBedNumber <= (detail?.occupied ?? 0)
                         ? 'Đã có sinh viên lưu trú'
                         : 'Giường trống · Sẵn sàng đăng ký nội trú'}
                   </span>
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((b) => (
+                  {Array.from({ length: bedCount }, (_, i) => i + 1).map((b) => (
                     <button
                       key={b}
                       type="button"
-                      onClick={() => setSelectedBedNumber(b)}
+                      onClick={() => chooseBed(b)}
                       className={cn(
                         'rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors',
                         selectedBedNumber === b
                           ? 'bg-amber-400 text-[#042415]'
-                          : b <= (activeRoomDetail?.occupied ?? 5)
+                          : b <= (detail?.occupied ?? 0)
                             ? 'bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/40'
                             : 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/40'
                       )}
@@ -1749,7 +1752,7 @@ export const Student3DCampusModel: React.FC<Student3DCampusModelProps> = ({
                 <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-300/40 bg-[#062219]/[0.94] px-3 py-1.5 text-[11px] text-emerald-100 shadow-lg">
                   <MapPin className="h-3.5 w-3.5 text-emerald-300" />
                   <span>
-                    Phòng <strong className="font-mono text-white">{activeDoorLabel}</strong> (Blender 3D) · 4 giường tầng (8 chỗ) · 2 quạt trần quay · Bàn gỗ 2 laptop · Điều hòa · Tủ cá nhân
+                    Phòng <strong className="font-mono text-white">{activeDoorLabel}</strong> (Blender 3D) · {bedCount} chỗ · Nội thất minh họa · 2 quạt trần quay · Bàn gỗ 2 laptop · Điều hòa · Tủ cá nhân
                   </span>
                 </div>
                 <button

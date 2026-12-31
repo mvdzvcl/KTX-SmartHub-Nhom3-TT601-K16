@@ -14,14 +14,17 @@ import type {
 
 import { isValidIsoDate, safeFiniteNumber } from './dormValidation';
 
+import { todayVN } from './calendar';
+
 export type ReportPeriodFilter =
+  | `${number}-${string}`
   | '2026-12'
   | '2026-11'
   | 'Q4-2026'
   | 'HK1-2627'
   | 'all';
 
-export const REFERENCE_DATE_STR = '2026-12-25';
+export const REFERENCE_DATE_STR = todayVN();
 const REFERENCE_TIME = new Date(`${REFERENCE_DATE_STR}T00:00:00`).getTime();
 
 export function matchesReportPeriod(monthOrDate: string, period: ReportPeriodFilter): boolean {
@@ -38,7 +41,7 @@ export function matchesReportPeriod(monthOrDate: string, period: ReportPeriodFil
     case 'HK1-2627':
       return normalized >= '2026-08' && normalized <= '2027-01';
     default:
-      return true;
+      return normalized === period;
   }
 }
 
@@ -54,6 +57,8 @@ export function getPeriodDisplayLabel(period: ReportPeriodFilter): string {
       return 'Học kỳ I Năm học 2026 – 2027';
     case 'all':
       return 'Toàn bộ dữ liệu hệ thống';
+    default:
+      return 'Tháng ' + period.slice(5) + '/' + period.slice(0, 4);
   }
 }
 
@@ -307,7 +312,8 @@ export function buildResidentMovementRows(
 
   contracts.forEach((c) => {
     const st = studentMap.get(c.studentId);
-    const room = roomMap.get(c.roomId);
+    const originalId = c.transfers?.[0]?.from ?? c.roomId;
+    const room = roomMap.get(c.status === 'terminated' ? c.roomId : originalId);
     const building = room ? buildingMap.get(room.buildingId) : undefined;
     if (!st) return;
 
@@ -359,28 +365,29 @@ export function buildResidentMovementRows(
       });
     }
 
-    // Detect room transfer if active student's current roomId differs from contract roomId
-    if (c.status !== 'terminated' && st.roomId && st.roomId !== c.roomId) {
-      const nextRoom = roomMap.get(st.roomId);
-      const nextBuilding = nextRoom ? buildingMap.get(nextRoom.buildingId) : undefined;
+    for (const [index, move] of (c.transfers ?? []).entries()) {
+      const from = roomMap.get(move.from);
+      const to = roomMap.get(move.to);
+      const route = (from?.code ?? move.from) + ' → ' + (to?.code ?? move.to);
       events.push({
-        id: `mv-tr-${c.id}`,
-        date: REFERENCE_DATE_STR,
+        id: 'mv-tr-' + c.id + '-' + index,
+        date: move.date,
         eventType: 'transfer',
         studentCode: st.studentCode,
         fullName: st.fullName,
         className: st.className,
-        roomCode: `${room?.code ?? '—'} → ${nextRoom?.code ?? '—'}`,
-        buildingId: nextRoom?.buildingId ?? room?.buildingId ?? '',
-        buildingName: nextBuilding?.name ?? building?.name ?? '—',
-        detail: `Điều chuyển phòng nội trú từ ${room?.code ?? '—'} sang ${nextRoom?.code ?? '—'}`,
+        roomCode: route,
+        buildingId: to?.buildingId ?? '',
+        buildingName: buildingMap.get(to?.buildingId ?? '')?.name ?? '—',
+        detail: 'Chuyển phòng ' + route,
       });
     }
   });
 
   // Include approved registrations with assigned rooms
   registrations
-    .filter((r) => r.status === 'approved' && r.assignedRoomId)
+    .filter((r) => r.status === 'approved' && r.assignedRoomId &&
+      !contracts.some((c) => studentMap.get(c.studentId)?.studentCode === r.studentCode))
     .forEach((reg) => {
       const room = reg.assignedRoomId ? roomMap.get(reg.assignedRoomId) : undefined;
       const building = room ? buildingMap.get(room.buildingId) : undefined;
@@ -397,27 +404,6 @@ export function buildResidentMovementRows(
         detail: `Duyệt đơn đăng ký nội trú mới và xếp phòng ${room?.code ?? ''}`,
       });
     });
-
-  // Add 1 realistic documented room-transfer record if none occurred live yet so admins can inspect all 4 categories
-  if (!events.some((e) => e.eventType === 'transfer')) {
-    const sampleSt = students.find((s) => s.status === 'active' && s.roomId === 'r-b1-101') ?? students[0];
-    if (sampleSt) {
-      const curRoom = sampleSt.roomId ? roomMap.get(sampleSt.roomId) : undefined;
-      const curBld = curRoom ? buildingMap.get(curRoom.buildingId) : undefined;
-      events.push({
-        id: 'mv-tr-record-01',
-        date: '2026-12-10',
-        eventType: 'transfer',
-        studentCode: sampleSt.studentCode,
-        fullName: sampleSt.fullName,
-        className: sampleSt.className,
-        roomCode: `A1-202 → ${curRoom?.code ?? 'B1-101'}`,
-        buildingId: curRoom?.buildingId ?? 'b-b1',
-        buildingName: curBld?.name ?? 'Tòa B1 - Khu Chất lượng cao',
-        detail: 'Chuyển từ phòng 8 người sang phòng 4 người chất lượng cao theo nguyện vọng',
-      });
-    }
-  }
 
   return events.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }
@@ -854,6 +840,7 @@ export function buildSecurityAuditRows(
 /* ======================== 5. EXECUTIVE OPERATIONS (BAN GIÁM HIỆU) ======================== */
 
 export type PolicyCategory =
+  | 'Chưa xác minh'
   | 'Diện tiêu chuẩn'
   | 'Hộ cận nghèo / Khó khăn'
   | 'Vùng sâu, vùng xa (KV1)'
@@ -864,24 +851,9 @@ export function inferStudentCohort(className: string): string {
   return match ? `Khóa K${match[1]}` : 'Khóa K16';
 }
 
-export function inferStudentPolicy(student: Student): PolicyCategory {
-  const h = (student.hometown ?? '').toLowerCase();
-  const codeNum = parseInt((student.studentCode ?? '').replace(/\D/g, ''), 10) || 1;
-  if (
-    h.includes('hà giang') ||
-    h.includes('lào cai') ||
-    h.includes('sơn la') ||
-    h.includes('điện biên') ||
-    h.includes('lai châu') ||
-    h.includes('tuyên quang') ||
-    h.includes('cao bằng') ||
-    h.includes('yên bái')
-  ) {
-    return 'Vùng sâu, vùng xa (KV1)';
-  }
-  if (codeNum % 7 === 0) return 'Con gia đình chính sách';
-  if (codeNum % 5 === 0) return 'Hộ cận nghèo / Khó khăn';
-  return 'Diện tiêu chuẩn';
+export function inferStudentPolicy(_student: Student): PolicyCategory {
+  // The student schema currently has no verified eligibility field.
+  return 'Chưa xác minh';
 }
 
 export interface PrintableReportPayload {

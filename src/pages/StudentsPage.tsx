@@ -553,10 +553,13 @@ export const StudentsPage: React.FC = () => {
     setIsRegModalOpen(true);
   };
 
-  const handleSubmitRegistration = (e: React.FormEvent) => {
+  const [sending, setSending] = useState(false);
+  const handleSubmitRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!regForm.studentCode.trim() || !regForm.fullName.trim()) return;
-    submitRegistration({
+    if (sending) return;
+    setSending(true);
+    const created = await submitRegistration({
       studentCode: regForm.studentCode.trim().toUpperCase(),
       fullName: regForm.fullName.trim(),
       gender: regForm.gender,
@@ -571,7 +574,8 @@ export const StudentsPage: React.FC = () => {
       preferredRoomType: regForm.preferredRoomType,
       note: regForm.note.trim() || undefined,
     });
-    setIsRegModalOpen(false);
+    setSending(false);
+    if (created) setIsRegModalOpen(false);
   };
 
   const openApprovalModal = (app: RegistrationApplication) => {
@@ -872,6 +876,7 @@ export const StudentsPage: React.FC = () => {
           </Button>
           <Button
             type="submit"
+            disabled={sending}
             variant="primary"
             icon={<Send className="h-4 w-4" />}
           >

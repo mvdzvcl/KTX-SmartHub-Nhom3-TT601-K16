@@ -135,7 +135,7 @@ export function sanitizeRedirectTo(raw?: string): string | undefined {
       parsed.protocol === 'capacitor:';
     if (!isAllowedProto) return undefined;
     if (parsed.origin !== baseOrigin) return undefined;
-    return parsed.origin;
+    return parsed.origin + parsed.pathname;
   } catch {
     return undefined;
   }
@@ -338,7 +338,7 @@ export async function signInAdminWithSupabase(
   }
 }
 
-export async function verifyAdminSession(): Promise<AdminAuthResult> {
+export async function verifyAdminSession(keepStudentSession = false): Promise<AdminAuthResult> {
   const client = getSupabaseClient();
   if (!client) {
     return { ok: false };
@@ -358,7 +358,7 @@ export async function verifyAdminSession(): Promise<AdminAuthResult> {
       .maybeSingle();
 
     if (roleError || !adminRow) {
-      await client.auth.signOut();
+      if (!keepStudentSession || roleError) await client.auth.signOut();
       return { ok: false };
     }
 
@@ -512,7 +512,7 @@ export async function registerStudentWithSupabase(payload: {
 
   try {
     const emailRedirectTo = sanitizeRedirectTo(
-      typeof window !== 'undefined' ? window.location.origin : undefined
+      import.meta.env.BASE_URL
     );
 
     const { data, error } = await client.auth.signUp({
@@ -579,7 +579,7 @@ export async function requestPasswordResetWithSupabase(
 
   try {
     const redirectTo = sanitizeRedirectTo(
-      typeof window !== 'undefined' ? window.location.origin : undefined
+      import.meta.env.BASE_URL
     );
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,

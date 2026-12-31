@@ -1,3 +1,4 @@
+import { Bot } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -278,14 +279,20 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
 
           {/* Mobile App Brand & Context Pill */}
           <div className="flex min-w-0 items-center gap-2 md:hidden">
-            <CtechLogo size="xs" />
+            {!isAdmin && (
+              <button type="button" aria-label="Trợ lý KTX" className="rounded-lg bg-blue-700 p-2 text-white"
+                onClick={() => window.dispatchEvent(new Event('ktx:assistant'))}>
+                <Bot className="h-4 w-4" />
+              </button>
+            )}
+            <span className="hidden sm:inline"><CtechLogo size="xs" /></span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="truncate text-[13px] font-semibold leading-tight text-[#0f172a] dark:text-[#eef0f5]">
                   {activePage === 'dashboard' ? 'Trang chủ' : currentLabel}
                 </span>
                 {!isAdmin && studentRoom && (
-                  <span className="shrink-0 rounded-md bg-[#1d4ed8]/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1d4ed8] dark:bg-[#38bdf8]/20 dark:text-[#7dd3fc]">
+                  <span className="hidden sm:inline shrink-0 rounded-md bg-[#1d4ed8]/[0.12] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1d4ed8] dark:bg-[#38bdf8]/20 dark:text-[#7dd3fc]">
                     {studentRoom.code}
                   </span>
                 )}
@@ -296,7 +303,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                 )}
               </div>
               <p className="truncate text-[10px] text-[#64748b] dark:text-[#8ea0bd]">
-                {PORTAL_BRAND.name} ·{' '}
+                {studentRoom?.code ?? PORTAL_BRAND.name} ·{' '}
                 {isAdmin ? (dbMode === 'supabase' ? 'Cloud Live' : 'Offline') : 'CTECH'}
               </p>
             </div>
@@ -649,7 +656,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                   {!IS_PORTAL_BUILD_LOCKED && IS_PORTAL_SCOPED && isAdmin && (
                     <div className="border-b border-[#111827]/[0.08] p-2 dark:border-[#eef0f5]/[0.08]">
                       <a
-                        href="/student"
+                        href={import.meta.env.BASE_URL + "?portal=student"}
                         className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#1d4ed8] transition-colors hover:bg-[#1d4ed8]/[0.07] dark:text-[#7dd3fc] dark:hover:bg-[#38bdf8]/[0.10]"
                       >
                         <span className="inline-flex items-center gap-2">

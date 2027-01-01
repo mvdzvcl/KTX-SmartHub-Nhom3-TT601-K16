@@ -85,7 +85,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
     markAllNotificationsRead,
     switchRole,
     logout,
-    dbStatus,
     dbMode,
     openDatabaseModal,
     getRoomById,
@@ -417,28 +416,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
           >
             <Search className="h-4 w-4" strokeWidth={1.7} />
           </button>
-
-          {/* Database status control — Admin ONLY (students never see technical DB settings) */}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={openDatabaseModal}
-              title="Cấu hình Cơ sở dữ liệu"
-              className="hidden sm:inline-flex h-8 items-center gap-2 rounded-lg border border-[#111827]/[0.10] bg-white px-2.5 text-xs font-medium text-[#4b5565] transition-colors duration-150 hover:bg-[#eceff4] hover:text-[#111827] dark:border-[#eef0f5]/[0.10] dark:bg-[#1a1e28] dark:text-[#a3a9b8] dark:hover:bg-[#232836] dark:hover:text-[#eef0f5]"
-            >
-              {dbMode === 'supabase' ? (
-                <>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a] dark:bg-[#4cc38a]" />
-                  <span>{dbStatus === 'syncing' ? 'Đang đồng bộ' : 'CSDL Cloud'}</span>
-                </>
-              ) : (
-                <>
-                  <Database className="h-4 w-4 text-[#6b7487] dark:text-[#7a8296]" strokeWidth={1.5} />
-                  <span>CSDL</span>
-                </>
-              )}
-            </button>
-          )}
 
           {/* Theme toggle */}
           <button

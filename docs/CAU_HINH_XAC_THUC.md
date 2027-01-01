@@ -6,10 +6,11 @@ Bạn có thể bật từng dịch vụ độc lập. Chỉ dùng khóa công k
 
 Trong [URL Configuration](https://supabase.com/dashboard/project/ggpgslyjadrpofyhtrfk/auth/url-configuration), đặt Site URL bằng địa chỉ web bên dưới. Thêm cả hai dòng vào Redirect URLs nếu chạy thử tại máy.
 
-- `https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/`
+- `https://ktxsmarthub.id.vn/`
+- `https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/` (địa chỉ cũ)
 - `http://localhost:5173/`
 
-Khi build GitHub Pages, giữ `VITE_BASE_PATH=/KTX-SmartHub-Nhom3-TT601-K16/`. Kiểm tra link trong email dẫn tới đúng thư mục dự án.
+Khi build cho tên miền riêng, đặt `VITE_BASE_PATH=/`. Giữ tệp public/CNAME và biến VITE_TURNSTILE_SITE_KEY trong cấu hình build. Kiểm tra link trong email dẫn tới đúng thư mục dự án.
 
 ## 2. Gửi thư qua Resend
 
@@ -34,7 +35,7 @@ Giữ xác nhận email khi đăng ký. Kiểm tra Rate Limits trong Authenticat
 
 Trong [Google Auth Platform](https://console.cloud.google.com/auth/overview), thiết lập Branding, Audience và thêm tài khoản thử nghiệm nếu ở chế độ Testing. Tạo OAuth client loại Web application.
 
-- Authorized JavaScript origins gồm `https://mvdzvcl.github.io` và `http://localhost:5173` khi phát triển.
+- Authorized JavaScript origins gồm `https://ktxsmarthub.id.vn`, `https://mvdzvcl.github.io` và `http://localhost:5173` khi phát triển.
 - Authorized redirect URI là `https://ggpgslyjadrpofyhtrfk.supabase.co/auth/v1/callback`.
 
 Mở [Providers](https://supabase.com/dashboard/project/ggpgslyjadrpofyhtrfk/auth/providers), chọn Google, nhập Client ID và Client secret, bật và lưu. Tải lại trang đăng nhập của bản web chung để thấy nút Google. Kiểm tra đăng xuất và đăng nhập lại. Khi mở cho mọi người, kiểm tra trạng thái xuất bản ứng dụng Google.
@@ -45,7 +46,7 @@ Tài khoản Google mới không tự nhận quyền quản trị hoặc hồ s�
 
 ## 4. Bật Cloudflare Turnstile sau cùng
 
-1. Tạo widget Managed trong [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile). Thêm hostname `mvdzvcl.github.io` và `localhost` nếu thử tại máy.
+1. Tạo widget Managed trong [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile). Thêm hostname `ktxsmarthub.id.vn`, `mvdzvcl.github.io` và `localhost` nếu thử tại máy.
 2. Thêm `VITE_TURNSTILE_SITE_KEY=khóa_công_khai` vào .env.local và môi trường chạy npm run build. Khởi động lại Vite hoặc build và đưa bản mới lên Pages. Nếu dùng CI, truyền biến vào bước build.
 3. Kiểm tra widget hiện trên đăng nhập, đăng ký và quên mật khẩu. Cập nhật mọi ứng dụng khác dùng chung Supabase Auth trước khi bật bắt buộc.
 4. Trong Supabase Authentication → Bot and Abuse Protection, chọn Turnstile, nhập secret và bật CAPTCHA. Thử đăng nhập bằng mật khẩu, đăng ký, gửi lại thư và khôi phục mật khẩu. Nếu widget lỗi làm gián đoạn đăng nhập, tắt yêu cầu CAPTCHA ở Supabase trước khi gỡ site key và build lại.

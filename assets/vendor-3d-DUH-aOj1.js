@@ -1,4 +1,4 @@
-import{r as xn,j as vr}from"./vendor-core-DqdXmA0L.js";const $_=`
+import{r as xn,j as vr}from"./vendor-core-DpweI3v1.js";const $_=`
         attribute vec2 position;
         void main() {
           gl_Position = vec4(position, 0.0, 1.0);

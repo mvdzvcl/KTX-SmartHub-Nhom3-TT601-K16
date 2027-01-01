@@ -1,4 +1,4 @@
-import{r as d}from"./vendor-core-DqdXmA0L.js";/**
+import{r as d}from"./vendor-core-DpweI3v1.js";/**
  * @license lucide-react v0.460.0 - ISC
  *
  * This source code is licensed under the ISC license.

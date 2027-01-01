@@ -10,7 +10,7 @@ Trong [URL Configuration](https://supabase.com/dashboard/project/ggpgslyjadrpofy
 - `https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/` (địa chỉ cũ)
 - `http://localhost:5173/`
 
-Khi build cho tên miền riêng, đặt `VITE_BASE_PATH=/`. Giữ tệp public/CNAME và biến VITE_TURNSTILE_SITE_KEY trong cấu hình build. Kiểm tra link trong email dẫn tới đúng thư mục dự án.
+Địa chỉ GitHub Pages gốc được triển khai từ nhánh gh-pages của kho chính với VITE_BASE_PATH=/KTX-SmartHub-Nhom3-TT601-K16/. Tên miền riêng được triển khai từ kho ktx-smarthub-domain với VITE_BASE_PATH=/ và tệp CNAME chứa ktxsmarthub.id.vn. Cả hai bản build cần VITE_TURNSTILE_SITE_KEY. Kiểm tra link trong email dẫn tới đúng thư mục dự án.
 
 ## 2. Gửi thư qua Resend
 

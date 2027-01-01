@@ -5,7 +5,7 @@
 **Đề tài số 3: Quản lý ký túc xá – Lớp TT601-K16 (Nhóm 3)**  
 Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 
-[![Live Web Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-1d4ed8?logo=githubpages&logoColor=white)](https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/)
+[![Live Web Demo](https://img.shields.io/badge/Live_Demo-KTX_SmartHub-1d4ed8?logo=githubpages&logoColor=white)](https://ktxsmarthub.id.vn/)
 [![Android Release v2.3.1](https://img.shields.io/badge/Android_APK-v2.3.1_(code_6)-059669?logo=android&logoColor=white)](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)
 [![Tests 95/95](https://img.shields.io/badge/Vitest_5.1.2-95%2F95_passed-16a34a?logo=vitest&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
 [![npm audit](https://img.shields.io/badge/npm_audit-0_vulnerabilities-0d9488?logo=npm&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
@@ -14,7 +14,6 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 [![Three.js](https://img.shields.io/badge/Three.js-Blender_5.3_3D-111827?logo=three.js&logoColor=white)](https://threejs.org)
 [![Capacitor](https://img.shields.io/badge/Capacitor-Android_Dual_App-1e1b4b?logo=capacitor&logoColor=white)](https://capacitorjs.com)
 
-> **Trải nghiệm trực tiếp Web Demo (GitHub Pages):** **[https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/](https://mvdzvcl.github.io/KTX-SmartHub-Nhom3-TT601-K16/)**
 
 ## Nhóm thực hiện
 - **Trưởng nhóm:** **Đinh Minh Vũ** — Kiến trúc hệ thống, Thiết kế UI/UX, Phân quyền RBAC, Tích hợp CSDL & Mô hình 3D Blender

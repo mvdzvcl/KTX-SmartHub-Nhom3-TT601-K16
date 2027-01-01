@@ -7,7 +7,7 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 
 [![Live Web Demo](https://img.shields.io/badge/Live_Demo-KTX_SmartHub-1d4ed8?logo=githubpages&logoColor=white)](https://ktxsmarthub.id.vn/)
 [![Android Release v2.3.1](https://img.shields.io/badge/Android_APK-v2.3.1_(code_6)-059669?logo=android&logoColor=white)](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-TT601-K16/releases/tag/v2.3)
-[![Tests 95/95](https://img.shields.io/badge/Vitest_5.1.2-95%2F95_passed-16a34a?logo=vitest&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
+[![Tests 96/96](https://img.shields.io/badge/Vitest_5.1.2-96%2F96_passed-16a34a?logo=vitest&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
 [![npm audit](https://img.shields.io/badge/npm_audit-0_vulnerabilities-0d9488?logo=npm&logoColor=white)](./SYSTEM_AUDIT_REPORT.md)
 [![React 18](https://img.shields.io/badge/React-18-2563eb?logo=react&logoColor=white)](https://react.dev)
 [![Vite 6](https://img.shields.io/badge/Vite-6.4.6-646cff?logo=vite&logoColor=white)](https://vitejs.dev)
@@ -45,7 +45,7 @@ Trường Cao đẳng Kỹ thuật - Công nghệ Bách khoa (**CTECH**)
 
 ## Kiểm thử, Bảo mật & Chất lượng (Security & QA)
 Xem chi tiết đầy đủ tại **[SYSTEM_AUDIT_REPORT.md](./SYSTEM_AUDIT_REPORT.md)**.
-- **Kiểm thử tự động**: **Vitest `5.1.2` (`95/95` tests passed, `8/8` test files)** bao phủ RBAC, CRUD sinh viên, công suất phòng/giường, hợp đồng, điện nước/hóa đơn chống trùng & chống thanh toán hai lần, CSV, báo cáo, mock Supabase client/repository và quét bảo mật tĩnh.
+- **Kiểm thử tự động**: **Vitest `5.1.2` (`96/96` tests passed, `9/9` test files)** bao phủ RBAC, CRUD sinh viên, công suất phòng/giường, hợp đồng, điện nước/hóa đơn chống trùng & chống thanh toán hai lần, CSV, báo cáo, mock Supabase client/repository và quét bảo mật tĩnh.
 - **Dependencies sạch**: **`0 npm audit vulnerabilities`** trên cả production lẫn dev dependencies (`vite 6.4.6`, `@vitejs/plugin-react 4.7.0`, `postcss 8.5.35`, `vitest 5.1.2`, `esbuild 0.25.12`, `tar 8.2.3`).
 - **Bảo vệ phía Client & HTTP**: Chống CSV formula injection (`exportCsv.ts`), loại bỏ sink `innerHTML` nguy hiểm, chặn `service_role`/`sb_secret_`/`sbp_` trên trình duyệt, bắt buộc HTTPS (trừ loopback) & `sanitizeRedirectTo`, kèm **CSP / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` / `COOP` / `HSTS`** (`vite.config.ts`, `vercel.json`, `public/_headers`).
 - **Bảo mật Android**: `android:allowBackup="false"`, `android:usesCleartextTraffic="false"` (`AndroidManifest.xml`), `androidScheme: 'https'`, `allowMixedContent: false` (`capacitor.config.ts`), release minify bật sẵn.
@@ -58,7 +58,7 @@ Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-T
 
 ## Công nghệ sử dụng
 - **Frontend:** React 18, TypeScript, **Vite 6 (`6.4.6`)**, Tailwind CSS 3.4, Framer Motion, Anime.js v5, PostCSS `8.5.35`
-- **Kiểm thử:** **Vitest `5.1.2`** (`95/95` tests passed, `0` failed, `0` npm audit vulnerabilities)
+- **Kiểm thử:** **Vitest `5.1.2`** (`96/96` tests passed, `0` failed, `0` npm audit vulnerabilities)
 - **3D & Đồ họa:** Three.js (`EffectComposer` + `UnrealBloomPass` + `GLTFLoader`), Blender 5.3.1 (`.blend` lưu trong `blender/`)
 - **Biểu đồ & QR:** Recharts, Lucide React, `qrcode.react`
 - **Mobile:** Capacitor (Android 2 flavors: `student` / `admin`, **`v2.3.1` / `versionCode 6`**, hỗ trợ `EdgeToEdge` WindowInsets & icon adaptive Logo CTECH)
@@ -67,7 +67,7 @@ Vào mục **[Releases → v2.3](https://github.com/mvdzvcl/KTX-SmartHub-Nhom3-T
 ## Hướng dẫn chạy cục bộ
 ```bash
 npm install
-npm test             # Chạy bộ 95 bài kiểm thử tự động (Vitest)
+npm test             # Chạy bộ 96 bài kiểm thử tự động (Vitest)
 npx tsc --noEmit     # Kiểm tra kiểu TypeScript
 npm run dev          # Cổng đầy đủ (Landing + Student + Admin)
 npm run dev:student  # Chỉ Cổng Sinh viên (port 5174)

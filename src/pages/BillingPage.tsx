@@ -1,4 +1,5 @@
 import { currentMonth } from '../utils/calendar';
+import { summarizePaymentsForMonth } from '../utils/paymentSummary';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -353,14 +354,9 @@ export function BillingPage() {
 
   // Admin KPI metrics
   const kpiStats = useMemo(() => {
-    const targetMonth = invoiceMonth === "all" ? latestMonth : invoiceMonth;
-    const paidInMonth = invoices.filter(
-      (inv) => inv.status === "paid" && inv.month === targetMonth,
-    );
-    const monthlyCollected = paidInMonth.reduce(
-      (sum, inv) => sum + inv.totalAmount,
-      0,
-    );
+    const targetMonth = invoiceMonth === "all" ? currentMonth() : invoiceMonth;
+    const { monthlyCollected, paidCount, missingPaidDateCount } =
+      summarizePaymentsForMonth(invoices, targetMonth);
 
     const unpaidList = invoices.filter(
       (inv) => inv.status === "unpaid" || inv.status === "overdue",
@@ -383,7 +379,8 @@ export function BillingPage() {
     return {
       targetMonth,
       monthlyCollected,
-      paidCount: paidInMonth.length,
+      paidCount,
+      missingPaidDateCount,
       totalUnpaidAmount,
       unpaidCount: unpaidList.length,
       overdueCount: overdueList.length,
@@ -2006,7 +2003,7 @@ export function BillingPage() {
         <StaggerItem>
           <Card className="h-full">
             <p className="text-sm text-[#4b5565] dark:text-[#a3a9b8]">
-              Tổng thu ({formatMonthLabel(kpiStats.targetMonth)})
+              Tổng thu theo ngày thanh toán ({formatMonthLabel(kpiStats.targetMonth)})
             </p>
             <p className="mt-3 text-[28px] font-medium leading-none tabular-nums text-[#111827] dark:text-[#eef0f5]">
               <AnimatedNumber
@@ -2015,8 +2012,13 @@ export function BillingPage() {
               />
             </p>
             <p className="mt-3 text-xs tabular-nums text-[#16a34a] dark:text-[#4cc38a]">
-              {kpiStats.paidCount} hóa đơn đã thanh toán
+              {kpiStats.paidCount} hóa đơn đã thanh toán trong tháng
             </p>
+            {kpiStats.missingPaidDateCount > 0 && (
+              <p className="mt-1 text-xs text-amber-700">
+                {kpiStats.missingPaidDateCount} hóa đơn đã thanh toán thiếu ngày thu, chưa được tính.
+              </p>
+            )}
           </Card>
         </StaggerItem>
 

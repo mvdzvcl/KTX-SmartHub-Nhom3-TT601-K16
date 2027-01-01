@@ -1,4 +1,4 @@
-import{r as h,j as e}from"./vendor-core-DpweI3v1.js";import{u as he,c as se,f as U,d as Y}from"./index-DlGcFf0j.js";import{M as ue,S as me}from"./ShinyText-8lpNrD13.js";import{A as pe,m as V}from"./vendor-motion-il-LNqPQ.js";import{X as re,O as ge,V as xe,x as ve}from"./vendor-icons-DYY090bq.js";import"./vendor-supabase-B25CHJEF.js";const G={idle:.065,listening:.44,thinking:.82,speaking:.94},be=`#version 300 es
+import{r as h,j as e}from"./vendor-core-DpweI3v1.js";import{u as he,c as se,f as U,d as Y}from"./index-DWLP1ZW2.js";import{M as ue,S as me}from"./ShinyText-8lpNrD13.js";import{A as pe,m as V}from"./vendor-motion-il-LNqPQ.js";import{X as re,O as ge,V as xe,x as ve}from"./vendor-icons-DYY090bq.js";import"./vendor-supabase-B25CHJEF.js";const G={idle:.065,listening:.44,thinking:.82,speaking:.94},be=`#version 300 es
 precision highp float;
 uniform float time;
 uniform vec2 resolution;

@@ -233,6 +233,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       clearPasswordRecovery();
     }
     if (nextMode === 'login') {
+      setPassword('');
+      setShowPassword(false);
       setConfirmPassword('');
     } else if (nextMode === 'register' || nextMode === 'recovery') {
       setPassword('');
@@ -467,7 +469,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.12] px-2.5 py-1 font-mono">
               <Users className="h-3 w-3 text-emerald-300" />
-              {activeStudentsCount} sinh viên
+              {dbSource === 'none' ? `${activeStudentsCount} sinh viên` : 'Cổng sinh viên'}
             </span>
           </div>
         </div>

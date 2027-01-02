@@ -125,31 +125,6 @@ export function useLandingDormData() {
       perks: string[];
     }[] = [
       {
-        type: 8,
-        badge: 'Tiết kiệm nhất',
-        title: 'Phòng Tiêu chuẩn 8 Giường',
-        subtitle: 'Năng động, phù hợp tân sinh viên hòa nhập nhanh tại Tòa N02.',
-        perks: [
-          '4 giường tầng thép sơn tĩnh điện',
-          'Bàn học nhóm, giá sách & tủ đồ riêng',
-          'Điều hòa, 2 quạt trần & Wifi tốc độ cao',
-          'WC khép kín + bình nóng lạnh',
-        ],
-      },
-      {
-        type: 6,
-        badge: 'Phổ biến nhất',
-        title: 'Phòng Nâng cao 6 Giường',
-        subtitle: 'Không gian thoáng sáng, cân bằng tối ưu giữa tiện nghi và chi phí.',
-        featured: true,
-        perks: [
-          'Ban công thoáng hướng sân Tòa N02',
-          'Tủ khóa cá nhân & ổ cắm từng giường',
-          'Điều hòa inverter + đèn LED chuẩn sáng',
-          'Ưu tiên gần khu máy giặt & thang bộ',
-        ],
-      },
-      {
         type: 10,
         badge: 'Tiêu chuẩn',
         title: 'Phòng tiêu chuẩn 10 giường',
@@ -198,7 +173,7 @@ export function useLandingDormData() {
   };
 
   const building = buildings.find(b => b.id === regForm.preferredBuildingId) ?? buildings[0];
-  const choices = [...roomTiers, { type: 4 as RoomType }].flatMap(tier => {
+  const choices = [10, 8, 6, 4].map(type => ({ type: type as RoomType })).flatMap(tier => {
     const available = rooms.filter(room => room.buildingId === building?.id && room.type === tier.type &&
       room.status !== 'maintenance' && (room.occupiedCount ?? getRoomOccupants(room.id).length) < room.capacity);
     return available.length ? [{ type: tier.type, price: Math.min(...available.map(room => room.pricePerMonth)) }] : [];

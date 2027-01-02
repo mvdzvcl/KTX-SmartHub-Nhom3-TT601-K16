@@ -402,7 +402,7 @@ export const LandingLumina: React.FC<LandingTemplateProps> = ({ onOpenLogin }) =
             </h2>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="mx-auto mt-10 grid max-w-md grid-cols-1 gap-6">
             {roomTiers.map((tier) => (
               <div
                 key={tier.type}

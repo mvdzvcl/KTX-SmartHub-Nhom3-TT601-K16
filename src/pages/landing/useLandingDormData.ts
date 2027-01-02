@@ -150,12 +150,12 @@ export function useLandingDormData() {
         ],
       },
       {
-        type: 4,
-        badge: 'Chất lượng cao',
-        title: 'Phòng Dịch vụ 4 Giường',
+        type: 10,
+        badge: 'Tiêu chuẩn',
+        title: 'Phòng tiêu chuẩn 10 giường',
         subtitle: 'Yên tĩnh tối đa cho sinh viên ôn thi và thực hiện đồ án chuyên ngành.',
         perks: [
-          'Mật độ thấp chỉ 4 sinh viên / phòng',
+          'Sức chứa 10 sinh viên / phòng',
           'Bàn học cá nhân độc lập rộng rãi',
           'Wifi băng thông riêng + điều hòa 2 chiều',
           'Ưu tiên bảo trì CSVC trong ngày',
@@ -198,7 +198,7 @@ export function useLandingDormData() {
   };
 
   const building = buildings.find(b => b.id === regForm.preferredBuildingId) ?? buildings[0];
-  const choices = roomTiers.flatMap(tier => {
+  const choices = [...roomTiers, { type: 4 as RoomType }].flatMap(tier => {
     const available = rooms.filter(room => room.buildingId === building?.id && room.type === tier.type &&
       room.status !== 'maintenance' && (room.occupiedCount ?? getRoomOccupants(room.id).length) < room.capacity);
     return available.length ? [{ type: tier.type, price: Math.min(...available.map(room => room.pricePerMonth)) }] : [];

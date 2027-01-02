@@ -321,8 +321,8 @@ export function validateRoomInput(
       error: `Số tầng (${input.floor}) vượt quá số tầng của ${building.name} (${building.floors}).`,
     };
   }
-  if (input.type !== 4 && input.type !== 6 && input.type !== 8) {
-    return { ok: false, error: 'Loại phòng chỉ hỗ trợ 4, 6 hoặc 8 người.' };
+  if (input.type !== 4 && input.type !== 6 && input.type !== 8 && input.type !== 10) {
+    return { ok: false, error: 'Loại phòng chỉ hỗ trợ 4, 6, 8 hoặc 10 người.' };
   }
   if (!Number.isInteger(input.capacity) || input.capacity < 1) {
     return { ok: false, error: 'Sức chứa phòng phải là số nguyên >= 1.' };

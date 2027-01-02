@@ -849,6 +849,7 @@ export const StudentsPage: React.FC = () => {
               <option value={4}>Phòng 4 người (CLC)</option>
               <option value={6}>Phòng 6 người (Tiêu chuẩn)</option>
               <option value={8}>Phòng 8 người (Phổ thông)</option>
+              <option value={10}>Phòng 10 người (Tiêu chuẩn)</option>
             </select>
           </div>
         </div>

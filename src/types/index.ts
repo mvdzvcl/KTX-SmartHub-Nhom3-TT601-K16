@@ -40,7 +40,7 @@ export interface Building {
   managerName: string;
 }
 
-export type RoomType = 4 | 6 | 8;
+export type RoomType = 4 | 6 | 8 | 10;
 
 export type RoomStatus = 'available' | 'almost_full' | 'full' | 'maintenance';
 

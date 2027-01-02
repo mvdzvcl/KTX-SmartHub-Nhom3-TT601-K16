@@ -527,7 +527,7 @@ export const ReportsPage: React.FC = () => {
   }, [buildings, buildingFilter, rooms, getRoomOccupants]);
 
   const capacityByRoomType = useMemo(() => {
-    const types = [4, 6, 8] as const;
+    const types = [4, 6, 8, 10] as const;
     return types.map((type) => {
       const tRooms = filteredRooms.filter((r) => r.type === type);
       let designed = 0;
@@ -1779,6 +1779,9 @@ export const ReportsPage: React.FC = () => {
               </span>
               <span className="text-[#4b5565] dark:text-[#cbd5e1]">
                 • Phòng 8 người: <strong>{expiringRows.filter((r) => r.roomType === 8).length}</strong>
+              </span>
+              <span className="text-[#4b5565] dark:text-[#cbd5e1]">
+                • Phòng 10 người: <strong>{expiringRows.filter((r) => r.roomType === 10).length}</strong>
               </span>
             </div>
 

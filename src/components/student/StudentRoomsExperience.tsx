@@ -663,7 +663,7 @@ export const StudentRoomsExperience: React.FC<{
         <StaggerGroup className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {filteredBuildings.map(({ building, totalRooms, emptyBeds, rate }) => {
             const bRooms = rooms.filter((r) => r.buildingId === building.id);
-            const typesSummary = ([4, 6, 8] as RoomType[])
+            const typesSummary = ([4, 6, 8, 10] as RoomType[])
               .map((type) => {
                 const typeRooms = bRooms.filter((r) => r.type === type);
                 if (typeRooms.length === 0) return null;
